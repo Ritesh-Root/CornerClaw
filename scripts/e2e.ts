@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { testGateway } from "./gateway-test.js";
 import { settings } from "./config.js";
 
@@ -35,14 +35,15 @@ if (
         "--buyback",
         "--silent-shop",
         "--owner",
+        "--photo",
       ].includes(x),
   )
 )
   throw Error(
-    "Choose at most one scenario (--service, --product, --buyback, --silent-shop, --owner) and optionally --record.",
+    "Choose at most one scenario (--service, --product, --buyback, --silent-shop, --owner, --photo) and optionally --record.",
   );
 const silentShop = flags.has("--silent-shop");
-const cases: Scenario[] = flags.has("--owner")
+const cases: Scenario[] = ["--owner", "--photo"].some((x) => flags.has(x))
   ? []
   : silentShop
     ? ["service"]
@@ -365,7 +366,7 @@ async function round(kind: Scenario) {
       "pending",
     );
     transcript.push(
-      "The registry recorded one pending unit at the first-ranked shop. The vendor agent read the pending hold in its inbox. Owner approval is still required.",
+      "The registry recorded one pending unit at the first-ranked shop. The vendor agent read the pending hold in its inbox. The owner can accept or decline. If the owner stays silent for 2 minutes, the maintenance service accepts it.",
       "",
     );
   }
@@ -403,6 +404,52 @@ async function ownerRound() {
     "",
   );
 }
+async function photoRound() {
+  const key = "agent:vendor-threads:main";
+  const board = readFileSync("scripts/photo/price-board.png").toString(
+    "base64",
+  );
+  const request =
+    "Here is my price board. Add these items. Wait for my OK before publishing.";
+  const draft = await chat(key, request, [
+    {
+      type: "image",
+      mimeType: "image/png",
+      fileName: "price-board.png",
+      content: board,
+    },
+  ]);
+  record("Price board photo", request + " [photo attached]", draft, true);
+  const rows = () =>
+    db
+      .prepare(
+        `SELECT price_minor,qty,status FROM listings
+        WHERE vendor_id='threads' AND created_at>(SELECT MAX(created_at) FROM vendors)
+        ORDER BY price_minor`,
+      )
+      .all();
+  const expected = [
+    { price_minor: 14900, qty: 6 },
+    { price_minor: 19900, qty: 10 },
+    { price_minor: 24900, qty: 4 },
+  ];
+  assert.deepEqual(
+    rows(),
+    expected.map((x) => ({ ...x, status: "draft" })),
+  );
+  const approve = "OK, publish those three.";
+  const confirmed = await chat(key, approve);
+  record("Approve photo drafts", approve, confirmed, true);
+  assert.equal(output(confirmed, "listing_confirm").confirmed, 3);
+  assert.deepEqual(
+    rows(),
+    expected.map((x) => ({ ...x, status: "active" })),
+  );
+  transcript.push(
+    "The shop agent read the photo, stored three drafts for Daily Threads Garments, and published them only after the owner said OK.",
+    "",
+  );
+}
 try {
   const roster = await gateway.rpc("agents.list");
   assert.deepEqual(
@@ -411,6 +458,7 @@ try {
   );
   console.log("WebChat Gateway ready with six configured agents.");
   if (flags.has("--owner")) await ownerRound();
+  if (flags.has("--photo")) await photoRound();
   for (const kind of cases) await round(kind);
   if (flags.has("--record")) {
     mkdirSync("docs", { recursive: true });

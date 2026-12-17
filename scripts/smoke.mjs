@@ -22,8 +22,20 @@ try {
   const factories = new Map();
   const hooks = new Map();
   let receipt;
+  let tick;
   plugin.register({
     pluginConfig: config,
+    registerService(service) {
+      assert.equal(service.id, "bazaar-maintenance");
+      service.start({
+        scheduler: {
+          schedule(job) {
+            assert.equal(job.everyMs, 120_000);
+            tick = job.run;
+          },
+        },
+      });
+    },
     registerAgentToolResultMiddleware(handler, options) {
       receipt = handler;
       assert.equal(typeof handler, "function");
@@ -280,8 +292,11 @@ try {
     (await call("buyer", "hold_item", selection, followup)).ok,
     false,
   );
+  // The maintenance tick opens the configured DB itself and must not throw.
+  assert.equal(typeof tick, "function");
+  tick();
   console.log(
-    "Compiled plugin verified private dispatch, live submission, explicit hold and pending receipt.",
+    "Compiled plugin verified private dispatch, live submission, explicit hold, pending receipt and maintenance tick.",
   );
   const candidates = result.results.map((row) => ({
     ...row,

@@ -8,6 +8,7 @@ import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { openDb, type DB } from "./db.js";
+import { maintain } from "./maintain.js";
 import {
   identify,
   buyerRef,
@@ -42,7 +43,13 @@ import { holdItem, holdSchema, respond, respondSchema } from "./tools/holds.js";
 import { empty } from "./tools/shared.js";
 
 type Context = { db: DB; config: Config; caller: Caller; now: string };
-type Permission = "buyer" | "vendor" | "owner" | "admin";
+// owner_read: the owner, or a scheduled freshness check on the shop's own agent.
+type Permission = "buyer" | "vendor" | "owner" | "owner_read" | "admin";
+// internal_system also covers stalled-turn recovery and goal continuation, which
+// replay transcript text a buyer may have written, so only a cron run counts.
+const scheduled = (c: Caller) =>
+  c.inputProvenance?.kind === "internal_system" &&
+  c.inputProvenance.sourceTool === "cron_execution";
 
 function tool<S extends TSchema, R extends object>(
   access: Permission,
@@ -58,18 +65,22 @@ function tool<S extends TSchema, R extends object>(
       const { db, config, caller } = c;
       const actor = identify(db, config, caller.agentId);
       const role =
-        access === "admin" ? "buyer" : access === "owner" ? "vendor" : access;
+        access === "admin"
+          ? "buyer"
+          : access === "owner" || access === "owner_read"
+            ? "vendor"
+            : access;
       if (actor.role !== role)
         throw new InputError(
           "This action is restricted to the " + role + " agent.",
         );
-      if (access === "owner" && !isOwner(caller))
-        throw new InputError("A direct shop owner message is required.");
       if (
-        access === "admin" &&
-        !isOwner(caller) &&
-        caller.inputProvenance?.kind !== "internal_system"
+        (access === "owner" ||
+          (access === "owner_read" && !scheduled(caller))) &&
+        !isOwner(caller)
       )
+        throw new InputError("A direct shop owner message is required.");
+      if (access === "admin" && !isOwner(caller) && !scheduled(caller))
         throw new InputError("Only an administrator can check stale listings.");
       if (role === "buyer" && caller.inputProvenance?.kind === "inter_session")
         throw new InputError("Shop messages cannot initiate buyer actions.");
@@ -132,7 +143,7 @@ export const tools = {
     ({ db, now }, p, vendor) => confirm(db, vendor, p, now),
   ),
   listing_list_mine: tool(
-    "owner",
+    "owner_read",
     "List this shop's inventory with freshness, availability, and IDs. Pass status or offset for more.",
     listSchema,
     ({ db, now }, p, vendor) => listMine(db, vendor, p, now),
@@ -333,6 +344,27 @@ export default definePluginEntry({
     // Request and hold ids are unique, so an exact repeat is always a duplicate,
     // even in a later run. Each send queues a model turn on the shop.
     const sent = new Set<string>();
+    // Hold expiry, silent-owner auto-accept and the 24 h purge need no model,
+    // so they run here on a timer instead of as agent cron turns.
+    api.registerService({
+      id: "bazaar-maintenance",
+      apiVersion: 2,
+      start({ scheduler }) {
+        scheduler.schedule({
+          id: "tick",
+          delayMs: 0,
+          everyMs: 120_000,
+          run: () => {
+            const db = openDb(config.dbPath);
+            try {
+              maintain(db, new Date().toISOString());
+            } finally {
+              db.close();
+            }
+          },
+        });
+      },
+    });
     const directShopTurns = new Map<
       string,
       { agent: string; session: string }

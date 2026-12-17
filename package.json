@@ -19,7 +19,10 @@
     "model": "./scripts/model.sh",
     "gateway": "npm run openclaw -- gateway run",
     "dashboard": "npm run openclaw -- dashboard",
-    "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts"
+    "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts",
+    "reset-demo": "tsx --env-file-if-exists=.env scripts/reset-demo.ts",
+    "simulate-day": "tsx --env-file-if-exists=.env scripts/simulate-day.ts",
+    "cron:setup": "tsx --env-file-if-exists=.env scripts/cron-setup.ts"
   },
   "dependencies": {
     "openclaw": "2026.12.14"

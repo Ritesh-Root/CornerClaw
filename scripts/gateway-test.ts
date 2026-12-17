@@ -132,11 +132,16 @@ export async function testGateway(options: { silentShop?: boolean } = {}) {
       console.log("Private test state retained at", state);
     } else rmSync(state, { recursive: true, force: true });
   }
-  async function chat(sessionKey: string, message: string) {
+  async function chat(
+    sessionKey: string,
+    message: string,
+    attachments?: object[],
+  ) {
     const start = Date.now();
     const ack = await rpc("chat.send", {
       sessionKey,
       message,
+      ...(attachments ? { attachments } : {}),
       idempotencyKey: randomUUID(),
       timeoutMs: 110000,
     });

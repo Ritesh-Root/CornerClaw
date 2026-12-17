@@ -125,7 +125,7 @@ export function staleReport(db: DB, now: string) {
     .all(
       new Date(Date.parse(now) - 48 * 3600000).toISOString(),
       new Date(Date.parse(now) - 24 * 3600000).toISOString(),
-    ) as { vendor_id: string }[];
+    ) as { vendor_id: string; stale_24h: number; stale_48h: number }[];
   const list =
     db.prepare(`SELECT id listing_id,title,last_confirmed_at FROM listings
     WHERE vendor_id=? AND status='active' AND last_confirmed_at < ? ORDER BY last_confirmed_at,id LIMIT 10`);

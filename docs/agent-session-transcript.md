@@ -43,4 +43,4 @@ OpenClaw called search_nearby, quote_request_create, 2 nonblocking sessions_send
 > Pending owner approval at Daily Threads Garments for 1 × Cotton socks. Expires in 15 minutes (18 Dec, 02:01 IST).
 > https://www.google.com/maps/dir/?api=1&destination=12.932,77.626
 
-The registry recorded one pending unit at the first-ranked shop. The vendor agent read the pending hold in its inbox. Owner approval is still required.
+The registry recorded one pending unit at the first-ranked shop. The vendor agent read the pending hold in its inbox. The owner can accept or decline. If the owner stays silent for 2 minutes, the maintenance service accepts it.

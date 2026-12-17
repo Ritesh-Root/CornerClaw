@@ -267,3 +267,52 @@ test("the host's hold tool fails closed on missing consent and audits the reject
     result: "rejected",
   });
 });
+test("a scheduled freshness turn can read its own shop but never edit it", () => {
+  const { db, config } = fixture();
+  const cron = {
+    agentId: "vendor-threads",
+    inputProvenance: {
+      kind: "internal_system" as const,
+      sourceTool: "cron_execution",
+    },
+  };
+  const list = invoke(db, config, cron, "listing_list_mine", {}, now);
+  expect(list.ok).not.toBe(false);
+  expect(JSON.stringify(list)).toContain("threads-1");
+  expect(JSON.stringify(list)).not.toContain("phonehub-");
+  for (const [name, params] of [
+    ["listing_confirm", { listing_ids: "all" }],
+    ["listing_upsert", product],
+    ["hold_respond", { hold_id: "h", accept: true }],
+  ] as [Name, object][])
+    expect(invoke(db, config, cron, name, params, now)).toMatchObject({
+      ok: false,
+      error: "A direct shop owner message is required.",
+    });
+  expect(
+    invoke(
+      db,
+      config,
+      { agentId: "buyer", inputProvenance: cron.inputProvenance },
+      "listing_list_mine",
+      {},
+      now,
+    ).ok,
+  ).toBe(false);
+  // Stalled-turn recovery replays buyer text; it is not a scheduled check.
+  for (const sourceTool of ["stalled-turn-recovery", undefined])
+    for (const name of ["listing_list_mine", "stale_report"] as Name[])
+      expect(
+        invoke(
+          db,
+          config,
+          {
+            agentId: name === "stale_report" ? "buyer" : "vendor-threads",
+            inputProvenance: { kind: "internal_system" as const, sourceTool },
+          },
+          name,
+          {},
+          now,
+        ).ok,
+      ).toBe(false);
+});

@@ -28,7 +28,7 @@
             "id": "qwen3.5-4b",
             "name": "Qwen3.5 4B local",
             "reasoning": false,
-            "input": ["text"],
+            "input": ["text", "image"],
             "contextWindow": 32768,
             "maxTokens": 2048
           }

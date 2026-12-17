@@ -54,8 +54,8 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
           id: "MODEL_API_KEY",
         }
       : "local-only";
-    if (env.MODEL_VISION === "true")
-      provider.models[0].input = ["text", "image"];
+    provider.models[0].input =
+      env.MODEL_VISION === "true" ? ["text", "image"] : ["text"];
     delete template.secrets;
     template.models.providers = { "bazaar-api": provider };
     template.agents.defaults.model.primary = "bazaar-api/" + model;

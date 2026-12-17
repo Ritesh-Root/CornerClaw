@@ -61,7 +61,7 @@ test("policy permits only buyer-shop sends and confines the model to its role", 
     const targets = id === "buyer" ? ids.filter((x) => x !== id) : ["buyer"];
     expect([...policy.agentToAgent.send].sort()).toEqual(targets);
     const allowed = Object.keys(tools).filter((n) =>
-      (id === "buyer" ? ["buyer"] : ["owner", "vendor"]).includes(
+      (id === "buyer" ? ["buyer"] : ["owner", "owner_read", "vendor"]).includes(
         tools[n as Name].access,
       ),
     );
@@ -84,6 +84,9 @@ test("custom endpoints use secret references independently of vision and reject 
     id: "MODEL_API_KEY",
   });
   expect(JSON.stringify(template)).not.toContain("fixture-only");
+  expect(template.models.providers["bazaar-api"].models[0].input).toEqual([
+    "text",
+  ]);
   expect(
     settings({ ...options, MODEL_VISION: "true" }).template.models.providers[
       "bazaar-api"
