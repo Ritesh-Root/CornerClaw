@@ -1,0 +1,54 @@
+{
+  "gateway": {
+    "mode": "local"
+  },
+  "plugins": {
+    "allow": ["bazaar"],
+    "load": {
+      "paths": ["./plugins/bazaar"]
+    },
+    "entries": {
+      "bazaar": {
+        "enabled": true,
+        "config": {
+          "dbPath": "./data/bazaar.db",
+          "currency": "INR",
+          "roleMap": {
+            "buyer": {
+              "role": "buyer"
+            },
+            "vendor-phonehub": {
+              "role": "vendor",
+              "vendor_id": "phonehub"
+            },
+            "vendor-fixit": {
+              "role": "vendor",
+              "vendor_id": "fixit"
+            },
+            "vendor-resale": {
+              "role": "vendor",
+              "vendor_id": "resale"
+            },
+            "vendor-threads": {
+              "role": "vendor",
+              "vendor_id": "threads"
+            },
+            "vendor-tailor": {
+              "role": "vendor",
+              "vendor_id": "tailor"
+            }
+          },
+          "ranking": {
+            "distance": 0.12,
+            "trust": 0.3,
+            "turnaround": 0.04,
+            "turnaroundCap": 72,
+            "recent": 1.1,
+            "dayOld": 1.25,
+            "stale": 1.6
+          }
+        }
+      }
+    }
+  }
+}

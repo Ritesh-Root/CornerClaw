@@ -1,0 +1,26 @@
+{
+  "name": "@clawbazaar/bazaar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "typebox": "1.4.5"
+  },
+  "peerDependencies": {
+    "openclaw": "2026.12.14"
+  },
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "compat": {
+      "pluginApi": "2026.12.14",
+      "minGatewayVersion": "2026.12.14"
+    },
+    "build": {
+      "openclawVersion": "2026.12.14",
+      "pluginSdkVersion": "2026.12.14"
+    }
+  }
+}

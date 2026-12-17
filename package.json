@@ -1,0 +1,31 @@
+{
+  "name": "clawbazaar",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "plugins/*"
+  ],
+  "engines": {
+    "node": ">=24.22.1 <25 || >=26.12.1"
+  },
+  "scripts": {
+    "openclaw": "OPENCLAW_CONFIG_PATH=$PWD/.openclaw/config.json OPENCLAW_STATE_DIR=$PWD/.openclaw openclaw --profile hackathon",
+    "build": "tsc -p plugins/bazaar && cp plugins/bazaar/src/schema.sql plugins/bazaar/dist/ && tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
+    "configure": "tsx --env-file-if-exists=.env scripts/configure.ts",
+    "inspect": "npm run openclaw -- plugins inspect bazaar --runtime --json",
+    "smoke": "tsx scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "openclaw": "2026.12.14"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.6.12",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

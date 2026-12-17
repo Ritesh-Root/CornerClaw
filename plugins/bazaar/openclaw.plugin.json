@@ -1,0 +1,92 @@
+{
+  "id": "bazaar",
+  "name": "ClawBazaar",
+  "description": "Neighbourhood shop inventory and nearby search",
+  "categories": ["other"],
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": ["search_nearby", "listing_upsert"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["dbPath", "currency", "roleMap"],
+    "properties": {
+      "dbPath": {
+        "type": "string",
+        "minLength": 1
+      },
+      "currency": {
+        "type": "string",
+        "enum": ["INR", "USD"]
+      },
+      "ranking": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "distance": {
+            "type": "number",
+            "minimum": 0
+          },
+          "trust": {
+            "type": "number",
+            "minimum": 0
+          },
+          "turnaround": {
+            "type": "number",
+            "minimum": 0
+          },
+          "turnaroundCap": {
+            "type": "number",
+            "minimum": 0
+          },
+          "recent": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dayOld": {
+            "type": "number",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "roleMap": {
+        "type": "object",
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "const": "buyer"
+                }
+              },
+              "required": ["role"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "const": "vendor"
+                },
+                "vendor_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["role", "vendor_id"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    }
+  }
+}

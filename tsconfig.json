@@ -1,0 +1,13 @@
+{
+  "extends": "./plugins/bazaar/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "scripts/**/*.ts",
+    "plugins/bazaar/test/**/*.ts",
+    "plugins/bazaar/src/**/*.ts"
+  ]
+}

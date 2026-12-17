@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.openclaw*/
+.DS_Store
+data/
+dist/
+coverage/
+*.db*
+*.sqlite*
+*.pem
+*.key
+resources/
