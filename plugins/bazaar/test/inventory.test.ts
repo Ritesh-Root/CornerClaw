@@ -1,0 +1,269 @@
+import { test, expect } from "vitest";
+import { fixture, product, now } from "./fixture.js";
+import { executeTool, invoke, tools, type Name } from "../src/index.js";
+import { after } from "../src/tools/shared.js";
+import { readFileSync } from "node:fs";
+
+const buyer = { agentId: "buyer", sessionKey: "chat-one" };
+const owner = { agentId: "vendor-threads", senderIsOwner: true };
+const listing_id = "threads-1";
+const hold = { listing_id, qty: 3 };
+
+test("the manifest owns all 12 registered tools", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8"),
+  );
+  expect(Object.keys(tools)).toHaveLength(12);
+  expect(Object.keys(tools).sort()).toEqual(manifest.contracts.tools.sort());
+  for (const entry of Object.values(tools))
+    expect(entry.parameters).toHaveProperty("additionalProperties", false);
+});
+test("owner profile edits are scoped, keep the existing location, and validate local hours", () => {
+  const { run } = fixture();
+  const name = "Cotton & Co";
+  const updated = run("vendor-threads", "vendor_profile", {
+    action: "update",
+    name,
+    open_hours: "08:00-22:00",
+  });
+  expect(updated).toMatchObject({ shop: { name, open_hours: "08:00-22:00" } });
+  expect(
+    run("vendor-tailor", "vendor_profile", { action: "get" }),
+  ).toMatchObject({ shop: { name: "Stitch Right Tailors" } });
+  for (const patch of [
+    { lat: 4 },
+    { address: "<>" },
+    { open_hours: "25:30-00:00" },
+    { vendor_id: "resale" },
+  ])
+    expect(
+      run("vendor-threads", "vendor_profile", { action: "update", ...patch })
+        .ok,
+    ).toBe(false);
+});
+test("only the owner can confirm drafts and a bad ID rolls the entire operation back", () => {
+  const { run, search } = fixture();
+  const created = run("vendor-threads", "listing_upsert", {
+    ...product,
+    from_photo: true,
+  });
+  if (!("listing_id" in created)) throw Error("no draft");
+  const listing_ids = [created.listing_id];
+  expect(
+    run("vendor-threads", "listing_list_mine", { status: "draft" }),
+  ).toMatchObject({ listings: [{ listing_id: created.listing_id }] });
+  expect(run("vendor-fixit", "listing_confirm", { listing_ids }).ok).toBe(
+    false,
+  );
+  expect(
+    run("vendor-threads", "listing_confirm", {
+      listing_ids: [...listing_ids, "resale-1"],
+    }).ok,
+  ).toBe(false);
+  expect(search({ query: "wool" })).toHaveLength(0);
+  expect(
+    run("vendor-threads", "listing_confirm", { listing_ids }),
+  ).toMatchObject({ confirmed: 1 });
+  expect(search({ query: "wool" })).toHaveLength(1);
+});
+
+test("all confirms this shop and leaves paused items hidden; stale report is admin-only", () => {
+  const { db, config, run } = fixture();
+  db.exec(
+    "UPDATE listings SET last_confirmed_at='2026-12-15T00:00:00Z' WHERE vendor_id='threads'",
+  );
+  db.exec("UPDATE listings SET status='paused' WHERE id='threads-1'");
+  db.exec(
+    "UPDATE listings SET last_confirmed_at='2026-12-16T00:00:00Z' WHERE id='threads-2'",
+  );
+  expect(invoke(db, config, buyer, "stale_report", {}, now).ok).toBe(false);
+  expect(run("vendor-threads", "stale_report", {}).ok).toBe(false);
+  expect(run("buyer", "stale_report", {})).toMatchObject({
+    vendors: [{ vendor_id: "threads", stale_24h: 7, stale_48h: 6 }],
+  });
+  expect(
+    run("vendor-threads", "listing_confirm", { listing_ids: "all" }),
+  ).toMatchObject({ confirmed: 7 });
+  expect(run("buyer", "stale_report", {})).toMatchObject({ vendors: [] });
+  expect(
+    run("vendor-threads", "listing_list_mine", { status: "paused" }),
+  ).toMatchObject({ listings: [{ listing_id: "threads-1" }] });
+});
+
+test("peer turns cannot exercise the shop owner's authority, even with an inherited owner bit", () => {
+  const { db, config } = fixture();
+  const peer = {
+    ...owner,
+    inputProvenance: { kind: "inter_session" as const },
+  };
+  const cases: [Name, object][] = [
+    ["vendor_profile", { action: "update", name: "Bad shop" }],
+    ["listing_upsert", product],
+    ["listing_confirm", { listing_ids: "all" }],
+    ["listing_list_mine", {}],
+    ["hold_respond", { hold_id: "h", accept: true }],
+  ];
+  for (const [name, params] of cases) {
+    expect(invoke(db, config, peer, name, params, now)).toMatchObject({
+      ok: false,
+      error: "A direct shop owner message is required.",
+    });
+    expect(
+      invoke(db, config, { ...owner, senderIsOwner: false }, name, params, now)
+        .ok,
+    ).toBe(false);
+  }
+  expect(
+    invoke(
+      db,
+      config,
+      { ...buyer, inputProvenance: peer.inputProvenance },
+      "hold_item",
+      hold,
+      now,
+    ).ok,
+  ).toBe(false);
+  expect(
+    invoke(
+      db,
+      config,
+      {
+        ...owner,
+        assertInvocationCurrent() {
+          throw Error("stale");
+        },
+      },
+      "listing_upsert",
+      product,
+      now,
+    ).ok,
+  ).toBe(false);
+  expect(db.prepare("select count(*) from holds").pluck().get()).toBe(0);
+});
+test("accept, decline, TTL and stock checks never double count stock", () => {
+  const { db, config, search } = fixture();
+  const held = invoke(db, config, buyer, "hold_item", hold, now);
+  if (!("hold_id" in held)) throw Error("no hold");
+  expect(held).toMatchObject({
+    status: "pending",
+    expires_at: after(now, 900),
+    agent_id: "vendor-threads",
+  });
+  expect(search()[0].available_qty).toBe(27);
+  expect(
+    invoke(db, config, owner, "quote_request_open", {}, now),
+  ).toMatchObject({ pending_holds: [{ hold_id: held.hold_id, qty: 3 }] });
+  const yes = { hold_id: held.hold_id, accept: true };
+  expect(
+    invoke(
+      db,
+      config,
+      { ...owner, agentId: "vendor-fixit" },
+      "hold_respond",
+      yes,
+      now,
+    ).ok,
+  ).toBe(false);
+  expect(invoke(db, config, owner, "hold_respond", yes, now)).toMatchObject({
+    status: "accepted",
+  });
+  expect(invoke(db, config, owner, "hold_respond", yes, now).ok).toBe(false);
+  expect(
+    invoke(
+      db,
+      config,
+      owner,
+      "listing_upsert",
+      { ...product, listing_id, qty: 2 },
+      now,
+    ).ok,
+  ).toBe(false);
+  expect(
+    invoke(db, config, buyer, "hold_item", { listing_id, qty: 28 }, now).ok,
+  ).toBe(false);
+  const second = invoke(db, config, buyer, "hold_item", hold, now);
+  if (!("hold_id" in second)) throw Error("no second hold");
+  expect(invoke(db, config, buyer, "hold_item", hold, now).ok).toBe(false);
+  expect(search()[0].available_qty).toBe(24);
+  expect(
+    invoke(
+      db,
+      config,
+      owner,
+      "hold_respond",
+      { hold_id: second.hold_id, accept: false },
+      now,
+    ),
+  ).toMatchObject({ status: "declined" });
+  expect(search()[0].available_qty).toBe(27);
+  expect(
+    invoke(
+      db,
+      config,
+      buyer,
+      "hold_item",
+      { listing_id, qty: 30 },
+      after(now, 901),
+    ).ok,
+  ).toBe(true);
+  expect(
+    db.prepare("SELECT qty FROM listings WHERE id=?").pluck().get(listing_id),
+  ).toBe(30);
+});
+test("stock and time limits reject overlong, expired and non-product holds", () => {
+  const { run, db, config } = fixture();
+  for (const patch of [
+    { minutes: 61 },
+    { minutes: 0 },
+    { qty: 0 },
+    { listing_id: "tailor-1" },
+    { listing_id: "resale-3" },
+  ]) {
+    expect(run("buyer", "hold_item", { ...hold, ...patch }).ok).toBe(false);
+  }
+  const held = run("buyer", "hold_item", { ...hold, minutes: 1 });
+  if (!("hold_id" in held)) throw Error("no hold");
+  expect(
+    invoke(
+      db,
+      config,
+      owner,
+      "hold_respond",
+      { hold_id: held.hold_id, accept: true },
+      after(now, 60),
+    ).ok,
+  ).toBe(false);
+});
+
+test("a retried hold tool in the same agent turn reserves stock only once", () => {
+  const { db, config, search } = fixture();
+  const caller = { ...buyer, runId: "one-turn" };
+  const first = invoke(db, config, caller, "hold_item", hold, now);
+  const retry = invoke(db, config, caller, "hold_item", hold, after(now, 61));
+  if (!("hold_id" in first)) throw Error("no hold");
+  expect(retry).toMatchObject({
+    hold_id: first.hold_id,
+    expires_at: after(now, 900),
+    minutes: 14,
+  });
+  expect(search()[0].available_qty).toBe(27);
+  expect(db.prepare("select count(*) from holds").pluck().get()).toBe(1);
+});
+
+test("the host's hold tool fails closed on missing consent and audits the rejection", async () => {
+  const { db, config } = fixture();
+  const ctx = {
+    agentId: "buyer",
+    sessionKey: "buyer:test",
+    runId: "fresh-search",
+  };
+  const args = { listing_id: "threads-1" };
+  expect(await executeTool(db, config, ctx, "hold_item", args)).toMatchObject({
+    ok: false,
+  });
+  expect(db.prepare("SELECT count(*) FROM holds").pluck().get()).toBe(0);
+  expect(db.prepare("SELECT tool,result FROM audit_log").get()).toEqual({
+    tool: "hold_item",
+    result: "rejected",
+  });
+});

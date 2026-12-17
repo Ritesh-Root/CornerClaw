@@ -31,3 +31,32 @@ export function minor(value: string | number): number {
     throw new InputError("Price is outside the supported range.");
   return amount;
 }
+
+export function publicText(value: string, limit = 200) {
+  return clean(value, limit * 2)
+    .replace(
+      /(?:https?:\/\/|www\.)\S+|[\w.+-]+@[\w.-]+|@[\w.]+/giu,
+      "[redacted]",
+    )
+    .replace(/[-+]?\d{1,3}\.\d{3,}/g, "[location]")
+    .replace(/\+?\d(?:[\s()-]*\d){7,}/g, "[contact]")
+    .slice(0, limit);
+}
+
+// Keep names and titles in direct chat replies on one line, excluding
+// markup, media directives and reply tags.
+export function displayLabel(name: string, fallback = "Local shop") {
+  return (
+    publicText(name, 120)
+      .replace(/[^\p{L}\p{M}\p{N} &'’().+\-]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim() || fallback
+  );
+}
+
+export function requireInput<T>(
+  value: T | null | undefined | false,
+  error: string,
+): asserts value is T {
+  if (!value) throw new InputError(error);
+}

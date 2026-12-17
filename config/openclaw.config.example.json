@@ -1,6 +1,223 @@
 {
   "gateway": {
-    "mode": "local"
+    "mode": "local",
+    "bind": "loopback",
+    "port": 19871,
+    "auth": {
+      "mode": "token"
+    }
+  },
+  "discovery": {
+    "mdns": {
+      "mode": "off"
+    }
+  },
+  "models": {
+    "mode": "replace",
+    "providers": {
+      "bazaar-local": {
+        "baseUrl": "http://127.0.0.1:19870/v1",
+        "api": "openai-completions",
+        "apiKey": {
+          "source": "file",
+          "provider": "localmodel",
+          "id": "value"
+        },
+        "models": [
+          {
+            "id": "qwen3.5-4b",
+            "name": "Qwen3.5 4B local",
+            "reasoning": false,
+            "input": ["text"],
+            "contextWindow": 32768,
+            "maxTokens": 2048
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "ownership": "explicit",
+    "defaults": {
+      "systemAgent": {
+        "agentId": "buyer"
+      },
+      "authInheritance": {
+        "agentId": "buyer"
+      },
+      "model": {
+        "primary": "bazaar-local/qwen3.5-4b",
+        "fallbacks": []
+      },
+      "userTimezone": "Asia/Kolkata",
+      "maxConcurrent": 6,
+      "timeoutSeconds": 110,
+      "skipBootstrap": true,
+      "thinkingDefault": "off",
+      "skills": []
+    },
+    "entries": {
+      "buyer": {
+        "name": "ClawBazaar",
+        "workspace": "./agents/buyer",
+        "skills": ["bazaar-buyer"],
+        "tools": {
+          "allow": [
+            "skills_read",
+            "sessions_send",
+            "search_nearby",
+            "quote_request_create",
+            "quote_collect",
+            "hold_item"
+          ],
+          "agentToAgent": {
+            "send": [
+              "vendor-threads",
+              "vendor-fixit",
+              "vendor-phonehub",
+              "vendor-resale",
+              "vendor-tailor"
+            ]
+          }
+        }
+      },
+      "vendor-phonehub": {
+        "name": "PhoneHub Electronics",
+        "workspace": "./agents/vendor-phonehub",
+        "skills": ["bazaar-vendor"],
+        "tools": {
+          "allow": [
+            "skills_read",
+            "sessions_send",
+            "vendor_profile",
+            "listing_upsert",
+            "listing_confirm",
+            "listing_list_mine",
+            "quote_request_open",
+            "quote_submit",
+            "hold_respond"
+          ],
+          "agentToAgent": {
+            "send": ["buyer"]
+          }
+        }
+      },
+      "vendor-fixit": {
+        "name": "FixIt Mobile Care",
+        "workspace": "./agents/vendor-fixit",
+        "skills": ["bazaar-vendor"],
+        "tools": {
+          "allow": [
+            "skills_read",
+            "sessions_send",
+            "vendor_profile",
+            "listing_upsert",
+            "listing_confirm",
+            "listing_list_mine",
+            "quote_request_open",
+            "quote_submit",
+            "hold_respond"
+          ],
+          "agentToAgent": {
+            "send": ["buyer"]
+          }
+        }
+      },
+      "vendor-resale": {
+        "name": "Second Life Phones",
+        "workspace": "./agents/vendor-resale",
+        "skills": ["bazaar-vendor"],
+        "tools": {
+          "allow": [
+            "skills_read",
+            "sessions_send",
+            "vendor_profile",
+            "listing_upsert",
+            "listing_confirm",
+            "listing_list_mine",
+            "quote_request_open",
+            "quote_submit",
+            "hold_respond"
+          ],
+          "agentToAgent": {
+            "send": ["buyer"]
+          }
+        }
+      },
+      "vendor-threads": {
+        "name": "Daily Threads Garments",
+        "workspace": "./agents/vendor-threads",
+        "skills": ["bazaar-vendor"],
+        "tools": {
+          "allow": [
+            "skills_read",
+            "sessions_send",
+            "vendor_profile",
+            "listing_upsert",
+            "listing_confirm",
+            "listing_list_mine",
+            "quote_request_open",
+            "quote_submit",
+            "hold_respond"
+          ],
+          "agentToAgent": {
+            "send": ["buyer"]
+          }
+        }
+      },
+      "vendor-tailor": {
+        "name": "Stitch Right Tailors",
+        "workspace": "./agents/vendor-tailor",
+        "skills": ["bazaar-vendor"],
+        "tools": {
+          "allow": [
+            "skills_read",
+            "sessions_send",
+            "vendor_profile",
+            "listing_upsert",
+            "listing_confirm",
+            "listing_list_mine",
+            "quote_request_open",
+            "quote_submit",
+            "hold_respond"
+          ],
+          "agentToAgent": {
+            "send": ["buyer"]
+          }
+        }
+      }
+    }
+  },
+  "session": {
+    "dmScope": "per-account-channel-peer"
+  },
+  "tools": {
+    "sessions": {
+      "visibility": "self"
+    },
+    "agentToAgent": {
+      "enabled": true,
+      "allow": [
+        "buyer",
+        "vendor-phonehub",
+        "vendor-fixit",
+        "vendor-resale",
+        "vendor-threads",
+        "vendor-tailor"
+      ]
+    },
+    "fs": {
+      "workspaceOnly": true
+    },
+    "elevated": {
+      "enabled": false
+    },
+    "toolSearch": false
+  },
+  "skills": {
+    "load": {
+      "extraDirs": ["./skills"]
+    }
   },
   "plugins": {
     "allow": ["bazaar"],
@@ -47,7 +264,20 @@
             "dayOld": 1.25,
             "stale": 1.6
           }
+        },
+        "hooks": {
+          "allowConversationAccess": true,
+          "allowPromptModification": false
         }
+      }
+    }
+  },
+  "secrets": {
+    "providers": {
+      "localmodel": {
+        "source": "file",
+        "path": "./.openclaw-local/model.key",
+        "mode": "singleValue"
       }
     }
   }

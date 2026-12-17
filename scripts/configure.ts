@@ -1,3 +1,4 @@
+import "./local-key.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { settings } from "./config.js";
 const { template } = settings();

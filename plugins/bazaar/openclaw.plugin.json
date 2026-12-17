@@ -1,13 +1,28 @@
 {
   "id": "bazaar",
   "name": "ClawBazaar",
-  "description": "Neighbourhood shop inventory and nearby search",
+  "description": "Shop inventory, time-limited quotes and walk-in holds",
   "categories": ["other"],
   "activation": {
     "onStartup": true
   },
   "contracts": {
-    "tools": ["search_nearby", "listing_upsert"]
+    "agentToolResultMiddleware": ["openclaw"],
+    "conversationAccess": ["read"],
+    "tools": [
+      "search_nearby",
+      "quote_request_create",
+      "quote_collect",
+      "hold_item",
+      "vendor_profile",
+      "listing_upsert",
+      "listing_confirm",
+      "listing_list_mine",
+      "quote_request_open",
+      "quote_submit",
+      "hold_respond",
+      "stale_report"
+    ]
   },
   "configSchema": {
     "type": "object",

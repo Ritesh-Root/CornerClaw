@@ -12,3 +12,7 @@ coverage/
 *.pem
 *.key
 resources/
+
+# Only these workspace instructions belong in the repository.
+/agents/*/*
+!/agents/*/AGENTS.md

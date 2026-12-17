@@ -15,7 +15,11 @@
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "configure": "tsx --env-file-if-exists=.env scripts/configure.ts",
     "inspect": "npm run openclaw -- plugins inspect bazaar --runtime --json",
-    "smoke": "tsx scripts/smoke.mjs"
+    "smoke": "tsx scripts/smoke.mjs",
+    "model": "./scripts/model.sh",
+    "gateway": "npm run openclaw -- gateway run",
+    "dashboard": "npm run openclaw -- dashboard",
+    "e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts"
   },
   "dependencies": {
     "openclaw": "2026.12.14"

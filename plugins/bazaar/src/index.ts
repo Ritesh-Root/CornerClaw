@@ -1,111 +1,582 @@
+import { checkHold, HoldSelections } from "./hold-policy.js";
+import {
+  allowedNotice,
+  dispatchReceipt,
+  QuoteNotifications,
+} from "./notifications.js";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { openDb, type DB } from "./db.js";
-import { identify, type Config } from "./identity.js";
+import {
+  identify,
+  buyerRef,
+  isOwner,
+  type Caller,
+  type Config,
+} from "./identity.js";
 import { InputError } from "./sanitize.js";
-import { search, searchSchema } from "./tools/search_nearby.js";
+import { search, searchSchema, searchHandoff } from "./tools/search_nearby.js";
 import { upsert, upsertSchema } from "./tools/listing_upsert.js";
+import {
+  profile,
+  profileSchema,
+  listMine,
+  listSchema,
+  confirm,
+  confirmSchema,
+  staleReport,
+} from "./tools/inventory.js";
+import {
+  createRequest,
+  createSchema,
+  openRequests,
+} from "./tools/quote_requests.js";
+import { submit, submitSchema } from "./tools/quote_submit.js";
+import {
+  collect,
+  collectSchema,
+  waitForReplies,
+} from "./tools/quote_collect.js";
+import { holdItem, holdSchema, respond, respondSchema } from "./tools/holds.js";
+import { empty } from "./tools/shared.js";
 
-const tools = {
-  search_nearby: {
-    description:
-      "Find active nearby listings by item keywords and optional budget in major currency units. Buyer only.",
-    parameters: searchSchema,
-  },
-  listing_upsert: {
-    description:
-      "Add or edit your shop's listing. Price in major units, qty required for new products. Set from_photo for price boards.",
-    parameters: upsertSchema,
-  },
+type Context = { db: DB; config: Config; caller: Caller; now: string };
+type Permission = "buyer" | "vendor" | "owner" | "admin";
+
+function tool<S extends TSchema, R extends object>(
+  access: Permission,
+  description: string,
+  parameters: S,
+  run: (c: Context, p: Static<S>, vendor: string) => R,
+) {
+  return {
+    access,
+    description,
+    parameters,
+    invoke(c: Context, args: unknown) {
+      const { db, config, caller } = c;
+      const actor = identify(db, config, caller.agentId);
+      const role =
+        access === "admin" ? "buyer" : access === "owner" ? "vendor" : access;
+      if (actor.role !== role)
+        throw new InputError(
+          "This action is restricted to the " + role + " agent.",
+        );
+      if (access === "owner" && !isOwner(caller))
+        throw new InputError("A direct shop owner message is required.");
+      if (
+        access === "admin" &&
+        !isOwner(caller) &&
+        caller.inputProvenance?.kind !== "internal_system"
+      )
+        throw new InputError("Only an administrator can check stale listings.");
+      if (role === "buyer" && caller.inputProvenance?.kind === "inter_session")
+        throw new InputError("Shop messages cannot initiate buyer actions.");
+      if (!Check(parameters, args))
+        throw new InputError(
+          "Check the required fields, allowed values and limits for this tool.",
+        );
+      return run(c, args, actor.role === "vendor" ? actor.vendor_id : "");
+    },
+  };
+}
+
+export const tools = {
+  search_nearby: tool(
+    "buyer",
+    "Find nearby listings by item keywords. Budget and price in major units. Use quote_request_create next.",
+    searchSchema,
+    ({ db, config, now }, p) => ({
+      results: search(db, config.currency, p, now),
+    }),
+  ),
+  quote_request_create: tool(
+    "buyer",
+    "Open a 60 second quote round for the matching vendor_ids from search_nearby. Send the notification to every returned agent_id using sessions_send.",
+    createSchema,
+    ({ db, config, caller, now }, p) =>
+      createRequest(db, config, buyerRef(db, caller), p, now),
+  ),
+  quote_collect: tool(
+    "buyer",
+    "Finish a quote round. Use wait_seconds 60. Call this tool alone. It delivers the ranked reply to the shopper directly. Do not send a message afterwards.",
+    collectSchema,
+    ({ db, config, caller, now }, p) =>
+      collect(db, config, buyerRef(db, caller), p, now),
+  ),
+  hold_item: tool(
+    "buyer",
+    "Reserve exactly the selected listing for 15 minutes. Only after a separate shopper reply like hold 1. Call this tool alone, wait for its result, then follow next_arguments.",
+    holdSchema,
+    ({ db, caller, now }, p) =>
+      holdItem(db, buyerRef(db, caller), p, now, caller.runId),
+  ),
+  vendor_profile: tool(
+    "owner",
+    "Get or update this shop's profile. Hours use local HH:MM-HH:MM.",
+    profileSchema,
+    ({ db }, p, vendor) => profile(db, vendor, p),
+  ),
+  listing_upsert: tool(
+    "owner",
+    "Create or update one shop listing. Price in major units. New products require qty. Use draft for unconfirmed input and from_photo for price boards.",
+    upsertSchema,
+    ({ db, config, now }, p, vendor) =>
+      upsert(db, vendor, config.currency, p, now),
+  ),
+  listing_confirm: tool(
+    "owner",
+    "After owner approval, confirm listing IDs and publish selected drafts. Use all to reconfirm current inventory.",
+    confirmSchema,
+    ({ db, now }, p, vendor) => confirm(db, vendor, p, now),
+  ),
+  listing_list_mine: tool(
+    "owner",
+    "List this shop's inventory with freshness, availability, and IDs. Pass status or offset for more.",
+    listSchema,
+    ({ db, now }, p, vendor) => listMine(db, vendor, p, now),
+  ),
+  quote_request_open: tool(
+    "vendor",
+    "Read this shop's new quote requests, eligible listings, and pending holds. Use quote_submit for every matching request.",
+    empty,
+    ({ db, config, now }, _p, vendor) =>
+      openRequests(db, vendor, config.currency, now),
+  ),
+  quote_submit: tool(
+    "vendor",
+    "Commit one live reply before its deadline. Copy request_id, listing_id and price in major units exactly from quote_request_open. Stock and turnaround default to the listing.",
+    submitSchema,
+    ({ db, config, caller, now }, p, vendor) =>
+      submit(db, vendor, config.currency, isOwner(caller), p, now),
+  ),
+  hold_respond: tool(
+    "owner",
+    "Accept or decline one pending hold in this shop after the owner decides.",
+    respondSchema,
+    ({ db, now }, p, vendor) => respond(db, vendor, p, now),
+  ),
+  stale_report: tool(
+    "admin",
+    "Report active listings last confirmed over 24 or 48 hours ago. Administrator only.",
+    empty,
+    ({ db, now }) => staleReport(db, now),
+  ),
 };
-type Name = keyof typeof tools;
+export type Name = keyof typeof tools;
+
+function audit(
+  db: DB,
+  at: string,
+  caller: Caller,
+  name: Name,
+  result: "ok" | "rejected",
+) {
+  // Omit all user input, including search text, coordinates and session IDs.
+  db.prepare(
+    "INSERT INTO audit_log(at,agent_id,tool,args_json,result) VALUES(?,?,?,'{}',?)",
+  ).run(at, caller.agentId ?? null, name, result);
+}
+
+function reject(
+  db: DB,
+  now: string,
+  caller: Caller,
+  name: Name,
+  error: unknown,
+) {
+  audit(db, now, caller, name, "rejected");
+  return {
+    ok: false as const,
+    error:
+      error instanceof InputError
+        ? error.message
+        : "Could not process this request.",
+  };
+}
+
+// A single synchronous effect per call, including its audit write. Roll back on any error.
 export function invoke(
   db: DB,
   config: Config,
-  agent: string | undefined,
+  caller: Caller,
   name: Name,
   args: unknown,
-  now = new Date().toISOString(),
+  at?: string,
 ) {
-  return db
-    .transaction(() => {
-      function run() {
-        const actor = identify(db, config, agent);
-        if (name === "search_nearby") {
-          if (actor.role !== "buyer")
-            throw new InputError("Only the buyer agent can search.");
-          if (!Check(searchSchema, args))
-            throw new InputError(
-              "Check keywords, coordinates, budget and radius (up to 15 km).",
-            );
-          return { ok: true, results: search(db, config.currency, args, now) };
-        }
-        if (actor.role !== "vendor")
-          throw new InputError("Only a shop agent can edit listings.");
-        if (!Check(upsertSchema, args))
-          throw new InputError(
-            "Check the listing fields. Shop identity is set automatically.",
-          );
+  try {
+    return db
+      .transaction(() => {
+        const now = at ?? new Date().toISOString();
+        caller.assertInvocationCurrent?.();
+        caller.assertInputCommitAllowed?.();
+        const value = tools[name].invoke({ db, config, caller, now }, args);
+        audit(db, now, caller, name, "ok");
+        return { ok: true as const, ...value };
+      })
+      .immediate();
+  } catch (error) {
+    return reject(db, at ?? new Date().toISOString(), caller, name, error);
+  }
+}
+
+export async function executeTool(
+  db: DB,
+  config: Config,
+  caller: Caller,
+  name: Name,
+  args: unknown,
+  signal?: AbortSignal,
+  host?: { selections: HoldSelections; notices: QuoteNotifications },
+) {
+  try {
+    signal?.throwIfAborted();
+    if (
+      name === "hold_item" &&
+      Check(holdSchema, args) &&
+      !host?.selections.permits(caller, args)
+    )
+      throw new InputError(
+        "No matching shopper selection. Show the ranked products and wait for a separate reply such as hold 1. Do not send any hold notification.",
+      );
+    if (
+      name === "quote_collect" &&
+      Check(collectSchema, args) &&
+      identify(db, config, caller.agentId).role === "buyer" &&
+      caller.inputProvenance?.kind !== "inter_session"
+    ) {
+      const buyer = buyerRef(db, caller);
+      const now = new Date().toISOString();
+      const pending = host?.notices.missing(caller.runId, args.request_id, now);
+      if (pending?.length) {
+        const problem = new InputError(
+          "Some shops have not been asked. Use sessions_send once for each next_calls entry, then retry quote_collect with this request_id.",
+        );
         return {
-          ok: true,
-          ...upsert(db, actor.vendor_id, config.currency, args, now),
+          ...reject(db, now, caller, name, problem),
+          request_id: args.request_id,
+          next_tool: "sessions_send",
+          next_calls: pending,
         };
       }
-      let result;
-      try {
-        result = run();
-      } catch (e) {
-        result = {
-          ok: false,
-          error:
-            e instanceof InputError
-              ? e.message
-              : "Could not process this request.",
+      await waitForReplies(db, buyer, args, signal);
+      signal?.throwIfAborted();
+    }
+    const result = invoke(db, config, caller, name, args);
+    if (result.ok && "agent_ids" in result)
+      host?.notices.start(
+        caller.runId,
+        result.request_id,
+        result.agent_ids,
+        result.deadline_at,
+      );
+    if (
+      host &&
+      result.ok &&
+      "hold_id" in result &&
+      result.status === "pending"
+    ) {
+      // A repeat in the same run reads the exact reservation, with no
+      // stock mutation or extension. Finish instead of inviting another send.
+      const receipt = host.selections.receiptFor(caller);
+      if (receipt?.attempted && receipt.notification === result.notification) {
+        const { next_tool, next_arguments, ...pending } = result;
+        return {
+          ...pending,
+          complete: true,
+          reply: receipt.queued
+            ? pending.reply
+            : pending.reply + "\nShop notification could not be verified.",
         };
       }
-      // Do not persist queries, coordinates, arbitrary keys or other untrusted input.
-      db.prepare(
-        "INSERT INTO audit_log(at,agent_id,tool,args_json,result) VALUES(?,?,?,'{}',?)",
-      ).run(now, agent ?? null, name, result.ok ? "ok" : "rejected");
-      return result;
-    })
-    .immediate();
+      host.selections.remember(caller, result);
+      const {
+        ok,
+        hold_id,
+        status,
+        agent_id,
+        notification,
+        next_tool,
+        next_arguments,
+      } = result;
+      return {
+        ok,
+        hold_id,
+        status,
+        agent_id,
+        notification,
+        next_tool,
+        next_arguments,
+      };
+    }
+    return result;
+  } catch (error) {
+    return reject(
+      db,
+      new Date().toISOString(),
+      caller,
+      name,
+      signal?.aborted ? new InputError("Collection cancelled.") : error,
+    );
+  }
 }
 
 export default definePluginEntry({
   id: "bazaar",
   name: "ClawBazaar",
-  description: "Local shop inventory and nearby search.",
+  description: "Local inventory, time-limited quotes and walk-in holds.",
   register(api) {
     const config = api.pluginConfig as Config;
-    for (const name of Object.keys(tools) as Name[]) {
-      api.registerTool(
-        (ctx) => ({
-          name,
-          label: name,
-          ...tools[name],
-          async execute(_id, params) {
-            let db: DB | undefined;
-            let details;
-            try {
-              db = openDb(config.dbPath);
-              details = invoke(db, config, ctx.agentId, name, params);
-            } catch {
-              details = {
-                ok: false,
-                error: "Bazaar registry unavailable. Check setup.",
-              };
-            } finally {
-              db?.close();
-            }
+    const selections = new HoldSelections();
+    const notices = new QuoteNotifications();
+    // Request and hold ids are unique, so an exact repeat is always a duplicate,
+    // even in a later run. Each send queues a model turn on the shop.
+    const sent = new Set<string>();
+    const directShopTurns = new Map<
+      string,
+      { agent: string; session: string }
+    >();
+    api.registerAgentToolResultMiddleware(
+      (event, ctx) => {
+        if (
+          event.isError ||
+          !ctx.agentId ||
+          config.roleMap[ctx.agentId]?.role !== "buyer"
+        )
+          return;
+        const [block, ...rest] = event.result.content;
+        if (block?.type !== "text") return;
+        const text =
+          event.toolName === "search_nearby" && Check(searchSchema, event.args)
+            ? searchHandoff(event.args, block.text)
+            : event.toolName === "sessions_send"
+              ? dispatchReceipt(
+                  event.args.message,
+                  event.args.agentId,
+                  block.text,
+                  selections.selectionFor(
+                    ctx,
+                    event.args.agentId,
+                    event.args.message,
+                  ),
+                )
+              : undefined;
+        if (text && event.toolName === "sessions_send")
+          selections.markQueued(ctx, event.args.agentId, event.args.message);
+        if (text)
+          return {
+            result: { ...event.result, content: [{ ...block, text }, ...rest] },
+          };
+      },
+      { runtimes: ["openclaw"], matcher: ["sessions_send", "search_nearby"] },
+    );
+    api.on("before_agent_run", (event, ctx) => {
+      if (ctx.agentId && config.roleMap[ctx.agentId]?.role === "buyer")
+        selections.begin(ctx, event.prompt, event.messages);
+      if (
+        ctx.runId &&
+        ctx.sessionKey &&
+        ctx.agentId &&
+        config.roleMap[ctx.agentId]?.role === "vendor" &&
+        (!ctx.inputProvenance || ctx.inputProvenance.kind === "external_user")
+      ) {
+        if (directShopTurns.size >= 100) directShopTurns.clear();
+        directShopTurns.set(ctx.runId, {
+          agent: ctx.agentId,
+          session: ctx.sessionKey,
+        });
+      }
+    });
+    api.on("agent_end", (_event, ctx) => {
+      selections.end(ctx);
+      notices.end(ctx.runId);
+      if (ctx.runId) directShopTurns.delete(ctx.runId);
+    });
+    api.on("before_agent_finalize", (event, ctx) => {
+      if (ctx.agentId && config.roleMap[ctx.agentId]?.role === "buyer")
+        return checkHold(event.messages, event.lastAssistantMessage);
+    });
+    api.on(
+      "before_tool_call",
+      (event, ctx) => {
+        if (event.toolName !== "sessions_send" || !ctx.agentId) return;
+        const actor = config.roleMap[ctx.agentId];
+        if (actor?.role === "vendor") {
+          // A shopper notification cannot authorize forwarding the shop inbox.
+          const direct = ctx.runId && directShopTurns.get(ctx.runId);
+          if (
+            direct &&
+            direct.agent === ctx.agentId &&
+            direct.session === ctx.sessionKey &&
+            ctx.requester?.senderIsOwner === true
+          )
+            return;
+          return {
+            block: true,
+            blockReason:
+              "Only a direct owner turn may send a shop message. Keep the shop inbox private.",
+          };
+        }
+        if (actor?.role !== "buyer") return;
+        const hold = selections.receiptFor(ctx);
+        if (hold?.attempted)
+          return {
+            block: true,
+            blockReason:
+              "Already notified. No more sends. Show the existing pending receipt by calling hold_item alone with " +
+              JSON.stringify(hold.item),
+          };
+        const denied = {
+          block: true,
+          blockReason: hold
+            ? "Directions belong in chat only. One hold exists. Call sessions_send with exactly " +
+              JSON.stringify({
+                agentId: hold.agent_id,
+                message: hold.notification,
+                timeoutSeconds: 0,
+              })
+            : "Omit sessionKey. Copy agentId, message and timeoutSeconds from a matching notification. Never send shopper replies or directions. For a hold use hold_item.next_arguments.",
+        };
+        let db: DB | undefined;
+        try {
+          db = openDb(config.dbPath);
+          const caller = {
+            agentId: ctx.agentId,
+            sessionKey: ctx.sessionKey,
+            messageChannel: ctx.requester?.channel,
+            requesterSenderId: ctx.requester?.senderId,
+            agentAccountId: ctx.requester?.accountId,
+          };
+          if (
+            !allowedNotice(
+              db,
+              config,
+              caller,
+              event.params,
+              new Date().toISOString(),
+            )
+          )
+            return denied;
+          if (hold) {
+            if (
+              !selections.selectionFor(
+                ctx,
+                event.params.agentId,
+                event.params.message,
+              )
+            )
+              return denied;
+            hold.attempted = true;
+          } else if (!notices.attempted(ctx.runId, event.params))
             return {
-              content: [
-                { type: "text" as const, text: JSON.stringify(details) },
-              ],
-              details,
+              block: true,
+              blockReason:
+                "This shop was already contacted for this request. Stop sending and call quote_collect with wait_seconds 60.",
             };
-          },
-        }),
+          const key = event.params.agentId + "\n" + event.params.message;
+          if (sent.has(key))
+            return {
+              block: true,
+              blockReason:
+                "This shop was already notified. Do not send again. Continue with the existing request or hold.",
+            };
+          if (sent.size >= 1000) sent.clear();
+          sent.add(key);
+          // A default zero-wait send can steer a busy owner's existing turn.
+          // Queue an independent peer turn even while the owner edits stock.
+          return { params: { ...event.params, mode: "followup" } };
+        } catch {
+          return denied;
+        } finally {
+          db?.close();
+        }
+      },
+      { matcher: ["sessions_send"] },
+    );
+    for (const name of Object.keys(tools) as Name[]) {
+      const { description, parameters } = tools[name];
+      api.registerTool(
+        (ctx) => {
+          // A peer notification must never offer owner-only edits or approvals.
+          if (
+            ctx.inputProvenance?.kind === "inter_session" &&
+            tools[name].access !== "vendor"
+          )
+            return null;
+          return {
+            name,
+            label: name,
+            description,
+            parameters,
+            ...(name === "quote_collect" || name === "hold_item"
+              ? {
+                  canDeliverSourceReply: true,
+                  catalogMode: "direct-only" as const,
+                }
+              : {}),
+            async execute(_id, params, signal, onUpdate) {
+              let db: DB | undefined;
+              let details;
+              try {
+                db = openDb(config.dbPath);
+                details = await executeTool(
+                  db,
+                  config,
+                  ctx,
+                  name,
+                  params,
+                  signal,
+                  { selections, notices },
+                );
+              } catch {
+                details = {
+                  ok: false,
+                  error: "Bazaar registry unavailable. Check setup.",
+                };
+              } finally {
+                db?.close();
+              }
+              if (details.ok && "agent_ids" in details) {
+                const count = details.agent_ids.length;
+                onUpdate?.({
+                  content: [],
+                  details: {},
+                  progress: {
+                    text: `Asking ${count} ${count === 1 ? "shop" : "shops"} nearby… (up to 60 s)`,
+                    privacy: "public",
+                    visibility: "channel",
+                  },
+                });
+              }
+              // Deliver only settled rankings or a completed hold receipt.
+              // Keep structured results in history for follow-up selections.
+              const sourceReply =
+                (name === "quote_collect" || name === "hold_item") &&
+                details.ok &&
+                "complete" in details &&
+                details.complete
+                  ? { text: details.reply }
+                  : undefined;
+              return {
+                content: [
+                  { type: "text" as const, text: JSON.stringify(details) },
+                ],
+                details: sourceReply ? { ...details, sourceReply } : details,
+                // The shop owner reads pending holds in their own chat.
+                // Peer runs have no reply to compose after doing their work.
+                ...(details.ok &&
+                ctx.inputProvenance?.kind === "inter_session" &&
+                (name === "quote_submit" ||
+                  (name === "quote_request_open" &&
+                    "requests" in details &&
+                    details.requests.length === 0))
+                  ? { terminate: true }
+                  : {}),
+              };
+            },
+          };
+        },
         { name },
       );
     }

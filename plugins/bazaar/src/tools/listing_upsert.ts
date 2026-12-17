@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { checkStock, newId } from "./shared.js";
 import { Type, type Static } from "typebox";
 import type { DB } from "../db.js";
 import { clean, keywords, minor, InputError } from "../sanitize.js";
@@ -60,7 +60,7 @@ export function upsert(
 ) {
   if (p.currency && p.currency !== currency)
     throw new InputError("Use " + currency + " for this registry.");
-  const id = p.listing_id ?? randomUUID();
+  const id = p.listing_id ?? newId();
   const old = db
     .prepare("SELECT * FROM listings WHERE id=? AND vendor_id=?")
     .get(id, vendor) as Previous | undefined;
@@ -79,6 +79,7 @@ export function upsert(
     p.from_photo || old?.status === "draft"
       ? "draft"
       : (p.status ?? old?.status ?? "active");
+  if (old && qty !== null) checkStock(db, id, qty, status, now);
   const row = {
     id,
     vendor,

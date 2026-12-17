@@ -3,19 +3,24 @@ import { kind, money } from "./listing_upsert.js";
 import { km, rounded, type Point } from "../geo.js";
 import { keywords, minor, InputError } from "../sanitize.js";
 import type { DB } from "../db.js";
+import { availableSQL, hoursSince } from "./shared.js";
+
+export const requestFields = {
+  kind,
+  query: Type.String({
+    minLength: 1,
+    maxLength: 160,
+    description:
+      "Item keywords only, e.g. iphone 12 screen. Omit intent, urgency, price and location.",
+  }),
+  lat: Type.Number({ minimum: -90, maximum: 90 }),
+  lng: Type.Number({ minimum: -180, maximum: 180 }),
+  radius_km: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 15 })),
+  max_budget: Type.Optional(money),
+};
 export const searchSchema = Type.Object(
   {
-    kind,
-    query: Type.String({
-      minLength: 1,
-      maxLength: 160,
-      description:
-        "Item keywords only. Put budget and distance in their own fields.",
-    }),
-    lat: Type.Number({ minimum: -90, maximum: 90 }),
-    lng: Type.Number({ minimum: -180, maximum: 180 }),
-    radius_km: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 15 })),
-    max_budget: Type.Optional(money),
+    ...requestFields,
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
   },
   { additionalProperties: false },
@@ -33,47 +38,42 @@ type Row = Point & {
   last_confirmed_at: string;
   open_hours: string;
 };
+export type Criteria = Pick<
+  Params,
+  "kind" | "query" | "radius_km" | "lat" | "lng"
+> & { max_budget_minor?: number | null };
 
-export function search(db: DB, currency: string, p: Params, now: string) {
+export function matching(db: DB, currency: string, p: Criteria, now: string) {
   const words = [...new Set(keywords(p.query).split(" ").filter(Boolean))];
   if (!words.length) throw new InputError("Enter item or service keywords.");
-  const budget =
-    p.max_budget === undefined ? Number.MAX_SAFE_INTEGER : minor(p.max_budget);
   const origin = rounded(p);
-  const matches = words
-    .map(() => "instr(' ' || l.normalized || ' ', ?) > 0")
-    .join(" AND ");
   const rows = db
     .prepare(
-      `SELECT l.id listing_id,l.vendor_id,v.name,v.lat,v.lng,v.open_hours,
-    l.title,l.price_minor,l.currency,l.turnaround_hours,l.last_confirmed_at,
-    l.qty-COALESCE((SELECT SUM(qty) FROM holds WHERE listing_id=l.id AND status IN ('pending','accepted') AND expires_at>?),0) available_qty
-    FROM listings l JOIN vendors v ON l.vendor_id=v.id
-    WHERE l.kind=? AND l.status='active' AND l.currency=? AND l.price_minor<=?
-    AND (l.kind!='buyback' OR v.verified=1) AND ${matches}`,
+      `SELECT l.id listing_id, l.vendor_id, v.name, v.lat, v.lng, v.open_hours,
+    l.title,l.price_minor,l.currency,l.turnaround_hours,l.last_confirmed_at,l.normalized,
+    ${availableSQL} available_qty FROM listings l JOIN vendors v ON l.vendor_id=v.id
+    WHERE l.kind=@kind AND l.status='active' AND l.currency=@currency AND l.price_minor<=@budget
+    AND (l.kind!='buyback' OR v.verified=1)`,
     )
-    .all(
+    .all({
       now,
-      p.kind,
+      kind: p.kind,
       currency,
-      budget,
-      ...words.map((w) => " " + w + " "),
-    ) as Row[];
+      budget: p.max_budget_minor ?? Number.MAX_SAFE_INTEGER,
+    }) as (Row & { normalized: string })[];
   return rows
-    .flatMap(({ lat, lng, last_confirmed_at, ...item }) => {
+    .flatMap(({ lat, lng, normalized, last_confirmed_at, ...item }) => {
+      const tokens = new Set(normalized.split(" "));
+      if (!words.every((w) => tokens.has(w))) return [];
       const distance = km(origin, { lat, lng });
       if (distance > (p.radius_km ?? 3) || (item.available_qty ?? 1) <= 0)
         return [];
       return [
         {
           ...item,
+          price: item.price_minor / 100,
           distance_km: Math.round(distance * 100) / 100,
-          freshness_hours: Math.max(
-            0,
-            Math.floor(
-              (Date.parse(now) - Date.parse(last_confirmed_at)) / 36000,
-            ) / 100,
-          ),
+          freshness_hours: hoursSince(last_confirmed_at, now),
         },
       ];
     })
@@ -81,6 +81,45 @@ export function search(db: DB, currency: string, p: Params, now: string) {
       (a, b) =>
         a.distance_km - b.distance_km ||
         a.listing_id.localeCompare(b.listing_id),
-    )
-    .slice(0, p.limit ?? 10);
+    );
+}
+export function search(db: DB, currency: string, p: Params, now: string) {
+  const max_budget_minor =
+    p.max_budget === undefined ? null : minor(p.max_budget);
+  return matching(db, currency, { ...p, max_budget_minor }, now).slice(
+    0,
+    p.limit ?? 10,
+  );
+}
+
+// The buyer model needs routing information here. Showing listing prices at
+// this point lets a model mistake a nearby search for a finished quote round.
+export function searchHandoff(p: Params, text: string) {
+  let data: { ok?: boolean; results?: ReturnType<typeof search> };
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  if (!data?.ok || !Array.isArray(data.results) || !data.results.length) return;
+  const { limit, ...request } = p;
+  return JSON.stringify({
+    ok: true,
+    next_tool: "quote_request_create",
+    next_arguments: {
+      ...request,
+      ...rounded(p),
+      vendor_ids: [...new Set(data.results.map((x) => x.vendor_id))].slice(
+        0,
+        10,
+      ),
+    },
+    results: data.results.map(
+      ({ vendor_id, distance_km, freshness_hours }) => ({
+        vendor_id,
+        distance_km,
+        freshness_hours,
+      }),
+    ),
+  });
 }

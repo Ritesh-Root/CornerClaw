@@ -1,47 +1,93 @@
 # ClawBazaar
 
-A shopper needs one pair of socks. A nearby store has them, but its inventory is offline and a small delivery order may carry extra fees. ClawBazaar gives each neighbourhood shop an OpenClaw agent so an owner can update stock by text and a shopper can find a place to walk to.
+A shopper needs one pair of socks. A shop 400 metres away has them, but its stock is offline and a small delivery order may carry extra fees. ClawBazaar lets the shopper ask once, compare local offers, then walk over. Each shop gets an OpenClaw agent and can update inventory in chat.
 
-**Milestone 1** runs locally. It includes an OpenClaw plugin, a SQLite inventory with five fictional shops and 40 listings, and a deterministic quote ranker. Live agent conversations, timed quotes, holds, scheduled maintenance and chat channels are upcoming milestones.
+**Milestone 2** runs locally through OpenClaw WebChat. One buyer and five shop agents use two first-party skills and 12 registry tools. All shops, offers, verification flags and locations are fictional. The target is [All I Want for Clawmas](https://dev.to/challenges/openclaw-2026-12-16).
 
-## Try it locally
+## Try WebChat
 
-Start in the project root with Node 26.12.1+ and npm. The setup uses a POSIX shell. No model key or Telegram tokens are needed for this milestone.
+Use a POSIX shell in the project root. The tested setup is macOS on Apple silicon, Node 26.13.1 and npm 11.20.0. Node 24.22.1+ on 24.x or 26.12.1+ is supported by the project. Install the Xcode Command Line Tools on macOS if needed to compile better-sqlite3. The default model needs no hosted credentials or Telegram account.
 
 ```sh
-cp -n .env.example .env
 npm ci
 ./scripts/setup.sh
-npm test
-npm run smoke
+npm run model
+npm run gateway
+npm run dashboard
 ```
 
-Setup builds the plugin, regenerates the local OpenClaw config from [the template](config/openclaw.config.example.json), migrates the database, adds missing fixtures and verifies both tools through the OpenClaw runtime. Repeating setup preserves existing prices. Keep changes in the template or local environment file. The generated config lives under the ignored `.openclaw/` directory. The default inventory lives in `data/bazaar.db`.
+Leave the model running in one terminal. Its first launch downloads about 2.8 GB of checksum-verified files. Once the server reports that the model has loaded, start the Gateway in a second terminal. Run the dashboard command in a third terminal and select **ClawBazaar**. Stop the two foreground processes with Ctrl+C when finished. Keep dashboard handoff links private.
 
-The smoke check uses an isolated database and synthetic agent identities. It rejects an unauthorized edit, changes the Daily Threads socks price from ₹99 to ₹95 as its own shop agent, then searches as the buyer. At the simulated 1 PM opening-hours check the two listed offers are ₹95 at 0.40 km and ₹119 at 1.02 km. The check leaves the demo inventory untouched.
+The local model launcher targets Apple silicon. For another machine or an existing OpenAI-compatible endpoint, see [Model options](#model-options). The Gateway uses loopback port 19871. The model uses 19870. The scripts leave your regular OpenClaw profile alone.
 
-Use `npm run inspect` for the loaded tool names and `npm run seed` to restore missing fixtures. To enable the staged-credential check in another checkout, use `git config --local core.hooksPath .githooks`.
+### Example conversations
+
+Use a fresh buyer chat for each example. Keep the hold follow-up in the same chat. The configured landmark is Koramangala, Bengaluru. If asked, give that landmark instead of a real location.
+
+- “I am in Koramangala. My iPhone 12 screen cracked, cheapest fix nearby today?”
+- “I am in Koramangala. Socks, fast, I will walk.” Then send “Hold 1. Please send directions.”
+- “Sell my broken Redmi Note 10 near Koramangala. Who offers the most?”
+- “Which 5G phones under ₹12,000 are available in Koramangala?”
+
+Select a ranked product in a separate message such as “hold 1”. The plugin checks the selection, quantity and duration against that chat before it reserves stock. A pending hold reserves one unit for 15 minutes by default. Only a shop owner can accept or decline. To test owner chat as the local Gateway operator, select a vendor agent in a separate chat, ask for its listings, then try “Draft cotton gloves ₹120, 6 pairs” and approve the draft after review. The regular demo uses India time and shop hours. Closed shops appear separately. The isolated checks below work after hours.
+
+## Reproduce the checks
+
+Read the recorded [shopper conversation](docs/agent-session-transcript.md), [silent-shop fallback](docs/fallback-transcript.md), [buyback offers](docs/buyback-transcript.md) and [owner approval](docs/owner-transcript.md). All four use fictional inventory.
+
+| Command                                                | What it checks                                                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                             | Vitest checks for tool behavior, ranking, atomic stock, identity, notification privacy, routing and migrations        |
+| `npm run smoke`                                        | Compiled tool factories with an isolated SQLite inventory and synthetic caller contexts                               |
+| `npm run inspect`                                      | Runtime registration of all 12 tools and the four policy hooks                                                        |
+| `npm run e2e`                                          | Live screen-repair and socks searches, exact ranked replies, a pending hold, directions and receipt in the shop inbox |
+| `npm run e2e -- --silent-shop`                         | One shop receives the request with its tools disabled, exercising the full 60-second deadline                         |
+| `npm run e2e -- --service`, `--product` or `--buyback` | A single live scenario                                                                                                |
+| `npm run e2e -- --owner`                               | An authenticated shop operator creates and approves one service draft                                                 |
+
+The end-to-end checks need the model server running. They start their own temporary authenticated Gateway, use WebChat's `chat.send`, `agent.wait` and `chat.history`, then compare the replies with actual SQLite rows. Test shops are open all day. The fixture is removed on exit. Append `--record` to save the curated transcript. Review generated text before sharing. The debug setting `BAZAAR_KEEP_TEST=1` retains private Gateway state in an ignored directory, including credentials. Never publish it.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  Owner[Shop agent] -->|listing_upsert| Plugin[Bazaar plugin]
-  Buyer[Buyer agent] -->|search_nearby| Plugin
-  Plugin <-->|inventory and audit| DB[(SQLite)]
-  Buyer -.->|planned agent messages| Owner
-  Owner -.->|planned quote_submit| Plugin
-  Plugin -.->|planned quote_collect| Rank[Deterministic ranker]
-  Cron[Planned cron jobs] -.->|refresh and expire| Owner
+  Chat[Shopper in WebChat] --> B[Buyer agent]
+  B -->|search_nearby and quote_request_create| P[Bazaar plugin]
+  B -->|sessions_send with opaque ID| V[Matching shop agents]
+  V -->|quote_request_open and quote_submit| P
+  P <-->|transactions| DB[(SQLite)]
+  B -->|quote_collect| P
+  P -->|ranked offers| B
+  B -->|hold_item| P
+  B -->|hold notification| V
+  Owner[Shop owner] --> V
+  V -->|listing_upsert and hold_respond| P
 ```
 
-- Search takes keywords such as `5G phone`, `iPhone 12 screen` or `broken Redmi Note 10`, a kind and a location. All keywords must match title or tag tokens. It returns nearby candidates by distance. It filters by budget, stock, status and buyback verification.
-- The ranker compares price, distance, freshness, trust and service turnaround, reverses price preference for buyback and separates closed shops. The smoke check uses listing prices only.
-- A vendor identity comes from the OpenClaw caller context and registry. New products require stock. Marking an upload with `from_photo` forces a draft. Only the later confirmation tool will publish drafts.
-- All locations and offers are fictional. The test landmark is 12.935, 77.624 in Koramangala, Bengaluru.
+1. The buyer skill extracts short item keywords, a kind, a location and an optional budget. Search checks active listings and available quantities. Buyback requires a verified shop.
+2. The plugin rounds the location, stores an opaque buyer reference and starts a 60-second request. OpenClaw queues each notification as a separate shop turn. If the buyer skips a send, the plugin lists the missed targets once and keeps the original deadline. Vendor agents consult their own listings and submit structured quotes to SQLite.
+3. The collector waits without locking out other agents. It labels a silent shop's listed price as unconfirmed. Ranking runs in TypeScript and considers price, distance, freshness, trust and service turnaround. Buyback favors higher offers. The collector delivers up to three open offers directly to chat. The shopper can then ask for directions.
+4. The buyer can reserve an available product. Pending and accepted holds reduce available stock until expiry. The shop receives a separate notification. An owner can ask “Which holds are pending?” in the shop chat. A peer cannot forward this private inbox, edit stock or approve reservations.
 
-## Scope
+| Who can act                                 | Registry tools                                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Shopper through the buyer agent             | `search_nearby`, `quote_request_create`, `quote_collect`, `hold_item`                      |
+| Shop agent for its own requests             | `quote_request_open`, `quote_submit`                                                       |
+| Direct shop owner through that shop's agent | `vendor_profile`, `listing_upsert`, `listing_confirm`, `listing_list_mine`, `hold_respond` |
+| Administrator or internal maintenance       | `stale_report` (hidden from shopper chat)                                                  |
 
-The target is a walk-in shopping workflow for [All I Want for Clawmas](https://dev.to/challenges/openclaw-2026-12-16). Product searches, service quotes, buyback offers and timed holds are the four planned interactions. Future work includes payments, delivery, reviews, verification/KYC, multiple cities, standalone apps, an official WhatsApp Business integration and open protocols such as ONDC.
+## Model options
+
+The default is Qwen3.5 4B Q4_K_M via llama.cpp b13417, served locally in text mode. Tests used a Mac with an Apple M5 and 16 GB of memory. For an alternative, copy [.env.example](.env.example) to `.env`, choose `MODEL_PROVIDER=openai-compatible`, set `MODEL_BASE_URL` including the API prefix, and set `MODEL_ID` and any required `MODEL_API_KEY`. Use an endpoint that supports tool calling, streaming chat completions and at least a 32K context. Set `MODEL_VISION=true` only if the endpoint supports images. Rerun setup and use the existing server in place of `npm run model`. Hosted providers receive chat and tool context and may charge for inference.
+
+Setup builds the plugin, resolves absolute paths from [the template](config/openclaw.config.example.json), migrates the database, restores missing fixtures, validates the config and verifies runtime tool registration. Existing prices survive reseeding. The generated `.openclaw/`, local model files and `data/bazaar.db` are private. Edit source config and skills in the repo. To enable the staged secret check in a new checkout, run `git config --local core.hooksPath .githooks`.
+
+## Limitations and future work
+
+The 60-second window starts when the registry opens a request. A full chat turn also includes time for the model to interpret the question, search and present the result. On this Mac, cold starts, repeated runs under load or a silent shop can put the full turn over the 75-second target. The transcripts report both timings.
+
+This is a single-operator demo. Model output can vary. An agent quote reflects its registry, which can be stale. Stock is reserved locally and the demo has no physical shop integration. Use only fictional details. Gateway transcripts are separate from the registry. Automated cleanup, reminders, trust updates, Telegram delivery and vision testing are later milestones.
+
+Payments, delivery, reviews, verification/KYC, multi-city support, standalone apps, an official WhatsApp Business integration and open protocols such as ONDC are future work.
 
 [Design decisions](DECISIONS.md) · [Disclosures](DISCLOSURES.md) · [MIT license](LICENSE)
