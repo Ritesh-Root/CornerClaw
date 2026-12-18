@@ -58,6 +58,12 @@ export function maintain(db: DB, now: string) {
       const purged = db
         .prepare("DELETE FROM quote_requests WHERE created_at<=?")
         .run(after(now, -PURGE_SECONDS)).changes;
+      // A finished hold still links a buyer to a shop and an item.
+      const purgedHolds = db
+        .prepare(
+          "DELETE FROM holds WHERE status NOT IN ('pending','accepted') AND expires_at<=?",
+        )
+        .run(after(now, -PURGE_SECONDS)).changes;
       const audit = db
         .prepare("DELETE FROM audit_log WHERE at<=?")
         .run(after(now, -AUDIT_SECONDS)).changes;
@@ -66,6 +72,7 @@ export function maintain(db: DB, now: string) {
         expired,
         no_show: noShow,
         purged_requests: purged,
+        purged_holds: purgedHolds,
         purged_audit: audit,
       };
     })

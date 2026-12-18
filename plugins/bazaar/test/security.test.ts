@@ -142,3 +142,26 @@ test("only a matching, private, nonblocking request or hold notice may leave a b
     }
   }
 });
+
+test("buyer tools allow only the shopper's own messages, not replayed or peer turns", () => {
+  const { db, config } = fixture();
+  const buyer = { agentId: "buyer", sessionKey: "chat-one" };
+  for (const inputProvenance of [
+    { kind: "inter_session" as const },
+    { kind: "internal_system" as const, sourceTool: "goal_continuation" },
+    { kind: "internal_system" as const, sourceTool: "cron_execution" },
+  ])
+    expect(
+      invoke(db, config, { ...buyer, inputProvenance }, "search_nearby", socks)
+        .ok,
+    ).toBe(false);
+  expect(
+    invoke(
+      db,
+      config,
+      { ...buyer, inputProvenance: { kind: "external_user" as const } },
+      "search_nearby",
+      socks,
+    ).ok,
+  ).toBe(true);
+});

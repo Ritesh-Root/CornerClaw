@@ -102,10 +102,34 @@ try {
     (await call("vendor-fixit", "listing_upsert", listing)).ok,
     false,
   );
+  const stock = {
+    agentId: "vendor-threads",
+    runId: "stock",
+    sessionKey: "shop",
+    senderIsOwner: true,
+    inputProvenance: { kind: "external_user" },
+  };
+  hooks.get("before_agent_run")(
+    { prompt: "Socks are 95 now", messages: [] },
+    stock,
+  );
+  // A price the owner did not type is refused in the owner's own turn.
   assert.equal(
-    (await call("vendor-threads", "listing_upsert", listing)).ok,
+    (
+      await call(
+        stock.agentId,
+        "listing_upsert",
+        { ...listing, price: 1 },
+        stock,
+      )
+    ).ok,
+    false,
+  );
+  assert.equal(
+    (await call(stock.agentId, "listing_upsert", listing, stock)).ok,
     true,
   );
+  hooks.get("agent_end")({}, stock);
   const result = await call("buyer", "search_nearby", args);
   assert.equal(result.results.length, 2);
   assert.equal(result.results[0].price_minor, 9500);
@@ -149,12 +173,8 @@ try {
     { prompt: "Owner request", messages: [] },
     direct,
   );
-  assert.equal(send(privateMessage, direct), undefined);
-  assert.equal(
-    send(privateMessage, { ...direct, requester: { senderIsOwner: false } })
-      .block,
-    true,
-  );
+  // Shops never message the buyer, not even from the owner's own turn.
+  assert.equal(send(privateMessage, direct).block, true);
   hooks.get("agent_end")({}, direct);
   assert.equal(send(privateMessage, direct).block, true);
   assert.deepEqual(
@@ -287,6 +307,28 @@ try {
   assert.equal(finalHold.expires_at, reread.expires_at);
   const pendingInbox = await call(shop.agentId, "quote_request_open", {}, shop);
   assert.equal(pendingInbox.pending_holds[0].hold_id, finalHold.hold_id);
+  // The owner's typed command authorizes only the call that matches it, once.
+  const decide = {
+    agentId: shop.agentId,
+    runId: "decide",
+    sessionKey: shop.sessionKey,
+    senderIsOwner: true,
+    inputProvenance: { kind: "external_user" },
+  };
+  hooks.get("before_agent_run")(
+    { prompt: `Accept hold ${finalHold.hold_id}`, messages: [] },
+    decide,
+  );
+  const answer = (accept) =>
+    call(
+      shop.agentId,
+      "hold_respond",
+      { hold_id: finalHold.hold_id, accept },
+      decide,
+    );
+  assert.equal((await answer(false)).ok, false);
+  assert.equal((await answer(true)).status, "accepted");
+  hooks.get("agent_end")({}, decide);
   hooks.get("agent_end")({}, followup);
   assert.equal(
     (await call("buyer", "hold_item", selection, followup)).ok,

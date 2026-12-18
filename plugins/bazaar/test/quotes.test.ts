@@ -606,3 +606,43 @@ test("v1 database upgrade preserves inventory and a stable pseudonym on reopen",
   );
   second.close();
 });
+
+test("an owner's turn quotes an off-list price only with the owner's own quote command", async () => {
+  const { config } = fixture();
+  const dir = mkdtempSync(join(tmpdir(), "bazaar-test-"));
+  const db = openDb(join(dir, "test.db"));
+  onTestFinished(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  seed(db);
+  const made = await executeTool(db, config, buyer, "quote_request_create", {
+    ...socks,
+    vendor_ids: ["threads"],
+  });
+  if (!("request_id" in made)) throw Error("no request");
+  const request_id = made.request_id;
+  const owner = { agentId: "vendor-threads", senderIsOwner: true };
+  const submit = (command: object | undefined, price: number) =>
+    executeTool(
+      db,
+      config,
+      owner,
+      "quote_submit",
+      { request_id, listing_id: "threads-1", price },
+      undefined,
+      {
+        ownerDecision: (_: unknown, matches: (c: object) => boolean) =>
+          command && matches(command) ? command : undefined,
+      } as unknown as Parameters<typeof executeTool>[6],
+    );
+  // Text planted by a shopper cannot set a ₹1 price, nor can a mismatched command.
+  expect(await submit(undefined, 1)).toMatchObject({ ok: false });
+  expect(await submit({ request_id, price: "89" }, 1)).toMatchObject({
+    ok: false,
+  });
+  expect(await submit(undefined, 99)).toMatchObject({ source: "live_agent" });
+  expect(await submit({ request_id, price: "₹89" }, 89)).toMatchObject({
+    source: "owner_confirmed",
+  });
+});

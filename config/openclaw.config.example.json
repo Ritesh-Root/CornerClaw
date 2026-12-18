@@ -88,7 +88,6 @@
         "tools": {
           "allow": [
             "skills_read",
-            "sessions_send",
             "vendor_profile",
             "listing_upsert",
             "listing_confirm",
@@ -98,7 +97,7 @@
             "hold_respond"
           ],
           "agentToAgent": {
-            "send": ["buyer"]
+            "send": []
           }
         }
       },
@@ -109,7 +108,6 @@
         "tools": {
           "allow": [
             "skills_read",
-            "sessions_send",
             "vendor_profile",
             "listing_upsert",
             "listing_confirm",
@@ -119,7 +117,7 @@
             "hold_respond"
           ],
           "agentToAgent": {
-            "send": ["buyer"]
+            "send": []
           }
         }
       },
@@ -130,7 +128,6 @@
         "tools": {
           "allow": [
             "skills_read",
-            "sessions_send",
             "vendor_profile",
             "listing_upsert",
             "listing_confirm",
@@ -140,7 +137,7 @@
             "hold_respond"
           ],
           "agentToAgent": {
-            "send": ["buyer"]
+            "send": []
           }
         }
       },
@@ -151,7 +148,6 @@
         "tools": {
           "allow": [
             "skills_read",
-            "sessions_send",
             "vendor_profile",
             "listing_upsert",
             "listing_confirm",
@@ -161,7 +157,7 @@
             "hold_respond"
           ],
           "agentToAgent": {
-            "send": ["buyer"]
+            "send": []
           }
         }
       },
@@ -172,7 +168,6 @@
         "tools": {
           "allow": [
             "skills_read",
-            "sessions_send",
             "vendor_profile",
             "listing_upsert",
             "listing_confirm",
@@ -182,7 +177,7 @@
             "hold_respond"
           ],
           "agentToAgent": {
-            "send": ["buyer"]
+            "send": []
           }
         }
       }

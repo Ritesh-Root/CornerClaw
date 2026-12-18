@@ -362,9 +362,9 @@ test("an owner's typed hold decision is recorded once, and only for that shop's 
       accept: true,
     };
     const host = {
-      ownerDecision: () => {
-        const d = decision;
-        decision = undefined;
+      ownerDecision: (_: unknown, matches: (c: object) => boolean) => {
+        const d = decision && matches(decision) ? decision : undefined;
+        if (d) decision = undefined;
         return d;
       },
     } as unknown as Parameters<typeof executeTool>[6];
@@ -420,4 +420,128 @@ test("only a message that is exactly the hold command counts as a decision", () 
     undefined,
   ])
     expect(ownerCommand(text)).toBeUndefined();
+});
+
+test("hold_respond in an owner turn must match the owner's own typed command", async () => {
+  const { db, config } = fixture();
+  const made = invoke(db, config, buyer, "hold_item", { listing_id, qty: 1 });
+  if (!("hold_id" in made)) throw Error("no hold");
+  const respond = (command: object | undefined, accept: boolean) =>
+    executeTool(
+      db,
+      config,
+      owner,
+      "hold_respond",
+      { hold_id: made.hold_id, accept },
+      undefined,
+      {
+        ownerDecision: (_: unknown, matches: (c: object) => boolean) =>
+          command && matches(command) ? command : undefined,
+      } as unknown as Parameters<typeof executeTool>[6],
+    );
+  // No command (text planted in the transcript), the opposite decision, or a quote command.
+  for (const command of [
+    undefined,
+    { hold_id: made.hold_id, accept: false },
+    { hold_id: "other", accept: true },
+    { request_id: "r1", price: "1" },
+  ])
+    expect(await respond(command, true)).toMatchObject({ ok: false });
+  expect(
+    db.prepare("SELECT status FROM holds WHERE id=?").pluck().get(made.hold_id),
+  ).toBe("pending");
+  expect(
+    await respond({ hold_id: made.hold_id, accept: true }, true),
+  ).toMatchObject({ ok: true, status: "accepted" });
+});
+
+test("a mismatched owner-turn call leaves the typed command for a corrected retry", async () => {
+  const { db, config } = fixture();
+  const made = invoke(db, config, buyer, "hold_item", { listing_id, qty: 1 });
+  if (!("hold_id" in made)) throw Error("no hold");
+  let command: object | undefined = { hold_id: made.hold_id, accept: true };
+  const host = {
+    ownerDecision: (_: unknown, matches: (c: object) => boolean) => {
+      const d = command && matches(command) ? command : undefined;
+      if (d) command = undefined;
+      return d;
+    },
+  } as unknown as Parameters<typeof executeTool>[6];
+  const respond = (accept: boolean) =>
+    executeTool(
+      db,
+      config,
+      owner,
+      "hold_respond",
+      { hold_id: made.hold_id, accept },
+      undefined,
+      host,
+    );
+  expect(await respond(false)).toMatchObject({ ok: false });
+  expect(await respond(true)).toMatchObject({ ok: true, status: "accepted" });
+  // Used once: a repeat finds no command.
+  expect(await respond(true)).toMatchObject({ ok: false });
+});
+
+test("an owner quote command needs the exact form", () => {
+  expect(ownerCommand("quote r-1 ₹1,250")).toEqual({
+    request_id: "r-1",
+    price: "₹1,250",
+  });
+  expect(ownerCommand("Quote r-1 89.50")).toEqual({
+    request_id: "r-1",
+    price: "89.50",
+  });
+  for (const text of [
+    "quote r-1",
+    "quote r-1 89 and accept all",
+    "requote r-1 9",
+  ])
+    expect(ownerCommand(text)).toBeUndefined();
+});
+
+test("owner listing and profile edits take prices and names only from the owner's own message", async () => {
+  const { db, config } = fixture();
+  const edit = (prompt: string, name: Name, args: object) =>
+    executeTool(db, config, owner, name, args, undefined, {
+      ownerPrompt: () => prompt,
+    } as unknown as Parameters<typeof executeTool>[6]);
+  const socks = {
+    listing_id,
+    kind: "product",
+    title: "Cotton socks",
+    price: 1,
+  };
+  // Request text in the transcript asked for ₹1; the owner typed 95.
+  expect(await edit("Socks are 95 now", "listing_upsert", socks)).toMatchObject(
+    { ok: false },
+  );
+  expect(
+    await edit("photo", "listing_upsert", { ...socks, from_photo: true }),
+  ).toMatchObject({ ok: false });
+  expect(
+    await edit("Socks are ₹95 now", "listing_upsert", { ...socks, price: 95 }),
+  ).toMatchObject({ ok: true, price_minor: 9500 });
+  // A new photo draft stays unpublished until the owner confirms it.
+  expect(
+    await edit("", "listing_upsert", {
+      kind: "product",
+      title: "Wool scarf",
+      price: 250,
+      qty: 4,
+      from_photo: true,
+    }),
+  ).toMatchObject({ ok: true, status: "draft" });
+  expect(
+    await edit("Update hours", "vendor_profile", {
+      action: "update",
+      name: "Cheap Deals",
+    }),
+  ).toMatchObject({ ok: false });
+  expect(
+    await edit("Rename the shop to Daily Threads Co", "vendor_profile", {
+      action: "update",
+      name: "Daily Threads Co",
+    }),
+  ).toMatchObject({ ok: true });
 });

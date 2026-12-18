@@ -101,7 +101,7 @@ test("six workspace identities match the seeded registry and each loads one firs
     expect(text).toContain("description: ");
   }
 });
-test("policy permits only buyer-shop sends and confines the model to its role", () => {
+test("policy permits only buyer-to-shop sends and confines the model to its role", () => {
   const { template } = settings();
   const { entries } = template.agents;
   const ids = Object.keys(entries).sort();
@@ -113,7 +113,8 @@ test("policy permits only buyer-shop sends and confines the model to its role", 
   expect([...template.tools.agentToAgent.allow].sort()).toEqual(ids);
   for (const id of ids) {
     const policy = entries[id].tools;
-    const targets = id === "buyer" ? ids.filter((x) => x !== id) : ["buyer"];
+    // Shops never send: a shop message would steer the shopper's run.
+    const targets = id === "buyer" ? ids.filter((x) => x !== id) : [];
     expect([...policy.agentToAgent.send].sort()).toEqual(targets);
     const allowed = Object.keys(tools).filter((n) =>
       (id === "buyer" ? ["buyer"] : ["owner", "owner_read", "vendor"]).includes(
@@ -121,7 +122,11 @@ test("policy permits only buyer-shop sends and confines the model to its role", 
       ),
     );
     expect([...policy.allow].sort()).toEqual(
-      [...allowed, "skills_read", "sessions_send"].sort(),
+      [
+        ...allowed,
+        "skills_read",
+        ...(id === "buyer" ? ["sessions_send"] : []),
+      ].sort(),
     );
   }
 });

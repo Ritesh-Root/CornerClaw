@@ -146,3 +146,27 @@ test("one buyer's repeated silent holds cost a shop at most one penalty a day", 
   maintain(f.db, after(now, 24 * 3600 + 121));
   expect(trust(f.db)).toBeCloseTo(before - 0.04);
 });
+
+test("finished holds are purged a day after they expire; live holds stay", () => {
+  const f = fixture();
+  const done = held(f);
+  invoke(
+    f.db,
+    f.config,
+    owner,
+    "hold_respond",
+    { hold_id: done, accept: false },
+    now,
+  );
+  const open = held(f, after(now, 3600 * 30));
+  const expiry = f.db
+    .prepare("SELECT expires_at FROM holds WHERE id=?")
+    .pluck()
+    .get(done) as string;
+  expect(maintain(f.db, after(expiry, 24 * 3600 - 1)).purged_holds).toBe(0);
+  expect(maintain(f.db, after(expiry, 24 * 3600))).toMatchObject({
+    purged_holds: 1,
+  });
+  expect(holdOf(f.db, done)).toBeUndefined();
+  expect(holdOf(f.db, open)).toBe("pending");
+});

@@ -16,7 +16,7 @@ import {
   type Caller,
   type Config,
 } from "./identity.js";
-import { InputError } from "./sanitize.js";
+import { InputError, minor } from "./sanitize.js";
 import { search, searchSchema, searchHandoff } from "./tools/search_nearby.js";
 import { upsert, upsertSchema } from "./tools/listing_upsert.js";
 import {
@@ -43,10 +43,18 @@ import { holdItem, holdSchema, respond, respondSchema } from "./tools/holds.js";
 import { empty } from "./tools/shared.js";
 
 type Decision = { hold_id: string; accept: boolean };
+type OwnerQuote = { request_id: string; price: string };
+type Command = Decision | OwnerQuote;
 type Host = {
   selections: HoldSelections;
   notices: QuoteNotifications;
-  ownerDecision?: (runId?: string) => Decision | undefined;
+  /** The owner's own typed command for this run, used once by a call it matches. */
+  ownerDecision?: (
+    runId: string | undefined,
+    matches: (command: Command) => boolean,
+  ) => Command | undefined;
+  /** The owner's own message text for this run. */
+  ownerPrompt?: (runId: string | undefined) => string;
 };
 type Context = { db: DB; config: Config; caller: Caller; now: string };
 // owner_read: the owner, or a scheduled freshness check on the shop's own agent.
@@ -88,7 +96,14 @@ function tool<S extends TSchema, R extends object>(
         throw new InputError("A direct shop owner message is required.");
       if (access === "admin" && !isOwner(caller) && !scheduled(caller))
         throw new InputError("Only an administrator can check stale listings.");
-      if (role === "buyer" && caller.inputProvenance?.kind === "inter_session")
+      // Allowlist: recovery and continuation turns replay transcript text too.
+      const kind = caller.inputProvenance?.kind;
+      if (
+        role === "buyer" &&
+        kind &&
+        kind !== "external_user" &&
+        !(access === "admin" && scheduled(caller))
+      )
         throw new InputError("Shop messages cannot initiate buyer actions.");
       if (!Check(parameters, args))
         throw new InputError(
@@ -247,14 +262,33 @@ export function invoke(
 
 // Only a message that is exactly the command counts, so "don't accept hold
 // <id>" never accepts.
-export function ownerCommand(prompt: unknown): Decision | undefined {
+export function ownerCommand(prompt: unknown): Command | undefined {
+  const text = typeof prompt === "string" ? prompt : "";
   const said = /^\s*(accept|decline) hold ([A-Za-z0-9_-]{1,80})[.!]?\s*$/i.exec(
-    typeof prompt === "string" ? prompt : "",
+    text,
   );
-  return said
-    ? { hold_id: said[2], accept: said[1].toLowerCase() === "accept" }
-    : undefined;
+  if (said)
+    return { hold_id: said[2], accept: said[1].toLowerCase() === "accept" };
+  const quote =
+    /^\s*quote ([A-Za-z0-9_-]{1,80}) (₹?\s*\d[\d,]{0,11}(?:\.\d{1,2})?)\s*$/i.exec(
+      text,
+    );
+  return quote ? { request_id: quote[1], price: quote[2] } : undefined;
 }
+
+const samePrice = (a: string | number, b: string) => {
+  try {
+    return minor(a) === minor(b);
+  } catch {
+    return false;
+  }
+};
+
+// Every amount the owner typed, e.g. "socks now ₹90" gives ["₹90"].
+const typedPrices = (text: string) =>
+  text.match(/₹?\s*\d[\d,]*(?:\.\d{1,2})?/g) ?? [];
+const said = (text: string, value: string) =>
+  text.toLowerCase().includes(value.trim().toLowerCase());
 
 export async function executeTool(
   db: DB,
@@ -272,9 +306,62 @@ export async function executeTool(
     // direct run is the decision; hold_respond still checks owner and shop.
     // Consumed by either tool, so a decision the model already sent through
     // hold_respond is not replayed by a later inbox call.
-    const decision =
-      (name === "quote_request_open" || name === "hold_respond") &&
-      host?.ownerDecision?.(caller.runId);
+    // A call whose arguments differ leaves the command for a corrected retry.
+    const matches = (c: Command) =>
+      "hold_id" in c
+        ? name === "quote_request_open" ||
+          (name === "hold_respond" &&
+            Check(respondSchema, args) &&
+            args.hold_id === c.hold_id &&
+            args.accept === c.accept)
+        : name === "quote_submit" &&
+          Check(submitSchema, args) &&
+          args.request_id === c.request_id &&
+          samePrice(args.price, c.price);
+    const offered =
+      (name === "quote_request_open" ||
+        name === "hold_respond" ||
+        name === "quote_submit") &&
+      host?.ownerDecision?.(caller.runId, matches);
+    const command = offered && matches(offered) ? offered : undefined;
+    const decision = command && "hold_id" in command ? command : undefined;
+    // Owner effects need the owner's own typed command. A shopper's request
+    // text sits in the same shop transcript and can steer tool arguments.
+    if (host && name === "hold_respond" && !decision)
+      throw new InputError(
+        "Only the owner's own message Accept hold <hold_id> or Decline hold <hold_id> authorizes hold_respond.",
+      );
+    if (host && name === "quote_submit" && isOwner(caller)) {
+      // Without "quote <request_id> <price>" the owner's turn quotes the listed price like any shop turn.
+      if (!(command && "request_id" in command))
+        caller = { ...caller, senderIsOwner: false };
+    }
+    // Listing and profile edits follow the same rule: a price, shop name or address
+    // must come from the owner's own message, not from request text in the
+    // transcript. New photo drafts stay unpublished until listing_confirm.
+    if (host && isOwner(caller)) {
+      const text = host.ownerPrompt?.(caller.runId) ?? "";
+      if (
+        name === "listing_upsert" &&
+        Check(upsertSchema, args) &&
+        !(!args.listing_id && (args.from_photo || args.status === "draft")) &&
+        !typedPrices(text).some((typed) => samePrice(args.price, typed))
+      )
+        throw new InputError(
+          "Type the price in your own message, for example: set socks price 90.",
+        );
+      if (
+        name === "vendor_profile" &&
+        Check(profileSchema, args) &&
+        args.action === "update" &&
+        [args.name, args.address].some(
+          (value) => value !== undefined && !said(text, value),
+        )
+      )
+        throw new InputError(
+          "Type the new shop name or address in your own message.",
+        );
+    }
     if (decision && name === "quote_request_open") {
       const result = invoke(db, config, caller, "hold_respond", decision);
       return {
@@ -410,7 +497,7 @@ export default definePluginEntry({
     });
     const directShopTurns = new Map<
       string,
-      { agent: string; session: string; decision?: Decision }
+      { agent: string; session: string; prompt: string; decision?: Command }
     >();
     api.registerAgentToolResultMiddleware(
       (event, ctx) => {
@@ -462,6 +549,7 @@ export default definePluginEntry({
         directShopTurns.set(ctx.runId, {
           agent: ctx.agentId,
           session: ctx.sessionKey,
+          prompt: typeof event.prompt === "string" ? event.prompt : "",
           decision: ownerCommand(event.prompt),
         });
       }
@@ -480,22 +568,13 @@ export default definePluginEntry({
       (event, ctx) => {
         if (event.toolName !== "sessions_send" || !ctx.agentId) return;
         const actor = config.roleMap[ctx.agentId];
-        if (actor?.role === "vendor") {
-          // A shopper notification cannot authorize forwarding the shop inbox.
-          const direct = ctx.runId && directShopTurns.get(ctx.runId);
-          if (
-            direct &&
-            direct.agent === ctx.agentId &&
-            direct.session === ctx.sessionKey &&
-            ctx.requester?.senderIsOwner === true
-          )
-            return;
+        // Shops never message the buyer; a send would steer the shopper's run.
+        if (actor?.role === "vendor")
           return {
             block: true,
             blockReason:
-              "Only a direct owner turn may send a shop message. Keep the shop inbox private.",
+              "Shops do not send messages. Reply to the owner in this chat.",
           };
-        }
         if (actor?.role !== "buyer") return;
         const hold = selections.receiptFor(ctx);
         if (hold?.attempted)
@@ -596,6 +675,14 @@ export default definePluginEntry({
             async execute(_id, params, signal, onUpdate) {
               let db: DB | undefined;
               let details;
+              const turnFor = (runId: string | undefined) => {
+                const found = runId && directShopTurns.get(runId);
+                return found &&
+                  found.agent === ctx.agentId &&
+                  found.session === ctx.sessionKey
+                  ? found
+                  : undefined;
+              };
               try {
                 db = openDb(config.dbPath);
                 details = await executeTool(
@@ -608,17 +695,13 @@ export default definePluginEntry({
                   {
                     selections,
                     notices,
-                    ownerDecision(runId) {
-                      const found = runId && directShopTurns.get(runId);
-                      const turn =
-                        found &&
-                        found.agent === ctx.agentId &&
-                        found.session === ctx.sessionKey
-                          ? found
-                          : undefined;
-                      const decision = turn ? turn.decision : undefined;
-                      if (turn) turn.decision = undefined;
-                      return decision;
+                    ownerPrompt: (runId) => turnFor(runId)?.prompt ?? "",
+                    ownerDecision(runId, matches) {
+                      const turn = turnFor(runId);
+                      const command = turn?.decision;
+                      if (!command || !matches(command)) return undefined;
+                      turn.decision = undefined;
+                      return command;
                     },
                   },
                 );
