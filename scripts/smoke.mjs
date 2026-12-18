@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import plugin from "../plugins/bazaar/dist/index.js";
-import { openDb } from "../plugins/bazaar/dist/db.js";
+import plugin from "../plugins/cornerclaw/dist/index.js";
+import { openDb } from "../plugins/cornerclaw/dist/db.js";
 import { seed, center } from "./fixtures.ts";
-import { rank } from "../plugins/bazaar/dist/ranking.js";
+import { rank } from "../plugins/cornerclaw/dist/ranking.js";
 
-const temp = mkdtempSync(join(tmpdir(), "clawbazaar-"));
+const temp = mkdtempSync(join(tmpdir(), "cornerclaw-"));
 const config = JSON.parse(
   readFileSync("config/openclaw.config.example.json", "utf8"),
-).plugins.entries.bazaar.config;
+).plugins.entries.cornerclaw.config;
 config.dbPath = join(temp, "smoke.db");
 try {
   const now = new Date("2026-12-17T07:30:00Z");
@@ -26,7 +26,7 @@ try {
   plugin.register({
     pluginConfig: config,
     registerService(service) {
-      assert.equal(service.id, "bazaar-maintenance");
+      assert.equal(service.id, "cornerclaw-maintenance");
       service.start({
         scheduler: {
           schedule(job) {

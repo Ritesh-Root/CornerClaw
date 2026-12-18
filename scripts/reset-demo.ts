@@ -1,6 +1,6 @@
 // Put the demo database back to the seeded state. Three PhoneHub listings are
 // made 50 hours old so the owner freshness check has something to ask about.
-import { openDb } from "../plugins/bazaar/src/db.js";
+import { openDb } from "../plugins/cornerclaw/src/db.js";
 import { seed } from "./fixtures.js";
 import { settings } from "./config.js";
 

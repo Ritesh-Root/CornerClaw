@@ -1,6 +1,6 @@
-import type { DB } from "../plugins/bazaar/src/db.js";
-import type { Kind } from "../plugins/bazaar/src/ranking.js";
-import { keywords, minor } from "../plugins/bazaar/src/sanitize.js";
+import type { DB } from "../plugins/cornerclaw/src/db.js";
+import type { Kind } from "../plugins/cornerclaw/src/ranking.js";
+import { keywords, minor } from "../plugins/cornerclaw/src/sanitize.js";
 type Item = [
   kind: Kind,
   title: string,

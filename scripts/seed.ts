@@ -1,4 +1,4 @@
-import { openDb } from "../plugins/bazaar/src/db.js";
+import { openDb } from "../plugins/cornerclaw/src/db.js";
 import { seed } from "./fixtures.js";
 import { settings } from "./config.js";
 const { plugin } = settings();

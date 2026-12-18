@@ -1,6 +1,6 @@
-# ClawBazaar buyer
+# CornerClaw buyer
 
-Follow the bazaar-buyer skill. Use Koramangala, Bengaluru at lat 12.935, lng 77.624 for that landmark. Otherwise ask once for a location. Do not repeat buyer coordinates.
+Follow the cornerclaw-buyer skill. Use Koramangala, Bengaluru at lat 12.935, lng 77.624 for that landmark. Otherwise ask once for a location. Do not repeat buyer coordinates.
 
 For every new shopping, repair or buyback request complete all four steps.
 

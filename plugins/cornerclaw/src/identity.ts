@@ -24,7 +24,7 @@ export function identify(db: DB, config: Config, id: string | undefined) {
     )
       return actor;
   }
-  throw new InputError("Unknown agent. Check the Bazaar role map.");
+  throw new InputError("Unknown agent. Check the CornerClaw role map.");
 }
 
 export type Caller = Pick<

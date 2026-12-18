@@ -15,7 +15,7 @@
   "models": {
     "mode": "replace",
     "providers": {
-      "bazaar-local": {
+      "cornerclaw-local": {
         "baseUrl": "http://127.0.0.1:19870/v1",
         "api": "openai-completions",
         "apiKey": {
@@ -46,7 +46,7 @@
         "agentId": "buyer"
       },
       "model": {
-        "primary": "bazaar-local/qwen3.5-4b",
+        "primary": "cornerclaw-local/qwen3.5-4b",
         "fallbacks": []
       },
       "userTimezone": "Asia/Kolkata",
@@ -58,9 +58,9 @@
     },
     "entries": {
       "buyer": {
-        "name": "ClawBazaar",
+        "name": "CornerClaw",
         "workspace": "./agents/buyer",
-        "skills": ["bazaar-buyer"],
+        "skills": ["cornerclaw-buyer"],
         "tools": {
           "allow": [
             "skills_read",
@@ -84,7 +84,7 @@
       "vendor-phonehub": {
         "name": "PhoneHub Electronics",
         "workspace": "./agents/vendor-phonehub",
-        "skills": ["bazaar-vendor"],
+        "skills": ["cornerclaw-vendor"],
         "tools": {
           "allow": [
             "skills_read",
@@ -104,7 +104,7 @@
       "vendor-fixit": {
         "name": "FixIt Mobile Care",
         "workspace": "./agents/vendor-fixit",
-        "skills": ["bazaar-vendor"],
+        "skills": ["cornerclaw-vendor"],
         "tools": {
           "allow": [
             "skills_read",
@@ -124,7 +124,7 @@
       "vendor-resale": {
         "name": "Second Life Phones",
         "workspace": "./agents/vendor-resale",
-        "skills": ["bazaar-vendor"],
+        "skills": ["cornerclaw-vendor"],
         "tools": {
           "allow": [
             "skills_read",
@@ -144,7 +144,7 @@
       "vendor-threads": {
         "name": "Daily Threads Garments",
         "workspace": "./agents/vendor-threads",
-        "skills": ["bazaar-vendor"],
+        "skills": ["cornerclaw-vendor"],
         "tools": {
           "allow": [
             "skills_read",
@@ -164,7 +164,7 @@
       "vendor-tailor": {
         "name": "Stitch Right Tailors",
         "workspace": "./agents/vendor-tailor",
-        "skills": ["bazaar-vendor"],
+        "skills": ["cornerclaw-vendor"],
         "tools": {
           "allow": [
             "skills_read",
@@ -215,15 +215,15 @@
     }
   },
   "plugins": {
-    "allow": ["bazaar"],
+    "allow": ["cornerclaw"],
     "load": {
-      "paths": ["./plugins/bazaar"]
+      "paths": ["./plugins/cornerclaw"]
     },
     "entries": {
-      "bazaar": {
+      "cornerclaw": {
         "enabled": true,
         "config": {
-          "dbPath": "./data/bazaar.db",
+          "dbPath": "./data/cornerclaw.db",
           "currency": "INR",
           "roleMap": {
             "buyer": {

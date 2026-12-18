@@ -1,5 +1,5 @@
 ---
-name: bazaar-vendor
+name: cornerclaw-vendor
 description: Manage this shop's listings and answer quote requests from shopper agents.
 ---
 

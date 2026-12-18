@@ -1,6 +1,6 @@
-# ClawBazaar WebChat session
+# CornerClaw WebChat session
 
-Recorded via OpenClaw chat.send and chat.history using bazaar-local/qwen3.5-4b. The test used a fresh database with fictional shops open at all hours. The timings include Gateway RPC overhead after startup.
+Recorded via OpenClaw chat.send and chat.history using cornerclaw-local/qwen3.5-4b. The test used a fresh database with fictional shops open at all hours. The timings include Gateway RPC overhead after startup.
 
 ## Screen repair
 

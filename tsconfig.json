@@ -1,5 +1,5 @@
 {
-  "extends": "./plugins/bazaar/tsconfig.json",
+  "extends": "./plugins/cornerclaw/tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
     "noEmit": true,
@@ -7,7 +7,7 @@
   },
   "include": [
     "scripts/**/*.ts",
-    "plugins/bazaar/test/**/*.ts",
-    "plugins/bazaar/src/**/*.ts"
+    "plugins/cornerclaw/test/**/*.ts",
+    "plugins/cornerclaw/src/**/*.ts"
   ]
 }

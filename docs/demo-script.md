@@ -1,8 +1,8 @@
-# ClawBazaar demo · The ₹99 walk
+# CornerClaw demo · The ₹99 walk
 
-![ClawBazaar’s shopkeeper offers yellow socks for ₹99.](img/banner.png)
+![CornerClaw’s shopkeeper offers yellow socks priced 99.](img/banner.png)
 
-**Target length · 2 minutes 30 seconds.** The finished cut runs 2:37 and is attached to the [v1.0.0 release](https://github.com/Ritesh-Root/ClawBazaar/releases/download/v1.0.0/ClawBazaar-demo.mp4). Open on the socks. Come back to that same pair when the shopper gets directions. The shops and inventory are fictional. Use actual WebChat replies for the results and label any cuts that shorten a wait.
+**Target length · 2 minutes 30 seconds.** The finished cut runs 2:37 and is attached to the [v1.0.0 release](https://github.com/Ritesh-Root/CornerClaw/releases/download/v1.0.0/CornerClaw-demo.mp4). Open on the socks. Come back to that same pair when the shopper gets directions. The shops and inventory are fictional. Use actual WebChat replies for the results and label any cuts that shorten a wait.
 
 [Title image](img/banner.png) · [Quote animation](img/quote-round.gif) · [Still version](img/quote-round.png) · [Architecture](img/architecture.png) · [Hold](img/hold.png) · [Photo to upload](../scripts/photo/price-board.png)
 
@@ -14,7 +14,7 @@ Complete the [local setup](../README.md#try-webchat). Start a clean demo only if
 caffeinate -i npm run model          # Terminal 1 on macOS. Wait for the model to load.
 npm run gateway                      # Terminal 2
 npm run cron:setup                   # Terminal 3, once with the Gateway running
-npm run dashboard                    # Select ClawBazaar
+npm run dashboard                    # Select CornerClaw
 ```
 
 - Warm up the model with a throwaway chat. Open a fresh buyer chat for each new shopping request. Keep the hold and the owner’s approval in their respective existing chats.
@@ -26,7 +26,7 @@ npm run dashboard                    # Select ClawBazaar
 
 ### 0:00–0:15 · A pair of socks
 
-**Show** the [storefront](img/banner.png), then the ₹99 tag. Cut to an empty buyer chat.
+**Show** the [storefront](img/banner.png), then the price tag. Cut to an empty buyer chat.
 
 > I need one pair of socks. The shop four hundred metres away has them for ninety-nine rupees. The owner knows that. I don’t. Can I find them without calling every shop on the street?
 
@@ -42,7 +42,7 @@ npm run dashboard                    # Select ClawBazaar
 
 **Show** “I am in Koramangala. My iPhone 12 screen cracked, cheapest fix nearby today?” Cut briefly to the [architecture board](img/architecture.png) while the agents work. Return to the [silent-shop run](fallback-transcript.md) and point to the two live quotes and the unconfirmed ₹4,800 listing. Label the deliberate offline shop on screen.
 
-> My buyer agent sends one request to each matching shop. The shops check their own listings and submit prices through the Bazaar plugin. I’ve silenced one shop here. After sixty seconds, its last listed price appears with a warning. I can still compare the other two offers.
+> My buyer agent sends one request to each matching shop. The shops check their own listings and submit prices through the CornerClaw plugin. I’ve silenced one shop here. After sixty seconds, its last listed price appears with a warning. I can still compare the other two offers.
 
 ### 1:12–1:30 · Switch to selling
 

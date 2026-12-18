@@ -199,7 +199,7 @@ export function checkHold(
       instruction:
         instruction +
         " Use the identical hold_item arguments to show the pending receipt and directions. Never reserve another product. The owner has not approved this hold.",
-      idempotencyKey: "bazaar-hold-handoff",
+      idempotencyKey: "cornerclaw-hold-handoff",
       maxAttempts: 1,
     },
   };

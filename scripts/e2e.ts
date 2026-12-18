@@ -67,7 +67,7 @@ async function chat(...args: Parameters<typeof gateway.chat>) {
 }
 const { template } = settings();
 const transcript = [
-  "# ClawBazaar WebChat session",
+  "# CornerClaw WebChat session",
   "",
   "Recorded via OpenClaw chat.send and chat.history using " +
     template.agents.defaults.model.primary +
@@ -127,7 +127,7 @@ function output(turn: Turn, name: string) {
 }
 async function round(kind: Scenario) {
   const scenario = scenarios[kind];
-  const key = "agent:buyer:bazaar-" + kind;
+  const key = "agent:buyer:cornerclaw-" + kind;
   const turn = await chat(key, scenario.prompt);
   assert.equal(
     db.prepare("SELECT count(*) FROM holds").pluck().get(),

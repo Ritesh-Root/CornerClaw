@@ -464,8 +464,8 @@ export async function executeTool(
 }
 
 export default definePluginEntry({
-  id: "bazaar",
-  name: "ClawBazaar",
+  id: "cornerclaw",
+  name: "CornerClaw",
   description: "Local inventory, time-limited quotes and walk-in holds.",
   register(api) {
     const config = api.pluginConfig as Config;
@@ -477,7 +477,7 @@ export default definePluginEntry({
     // Hold expiry, silent-owner auto-accept and the 24 h purge need no model,
     // so they run here on a timer instead of as agent cron turns.
     api.registerService({
-      id: "bazaar-maintenance",
+      id: "cornerclaw-maintenance",
       apiVersion: 2,
       start({ scheduler }) {
         scheduler.schedule({
@@ -708,7 +708,7 @@ export default definePluginEntry({
               } catch {
                 details = {
                   ok: false,
-                  error: "Bazaar registry unavailable. Check setup.",
+                  error: "CornerClaw registry unavailable. Check setup.",
                 };
               } finally {
                 db?.close();

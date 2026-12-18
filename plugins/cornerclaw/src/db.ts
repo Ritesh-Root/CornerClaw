@@ -13,7 +13,8 @@ export function openDb(path: string): DB {
     if (db.pragma("user_version", { simple: true }) !== 2)
       db.transaction(() => {
         const version = db.pragma("user_version", { simple: true }) as number;
-        if (version > 2) throw new Error("Unsupported Bazaar database version");
+        if (version > 2)
+          throw new Error("Unsupported CornerClaw database version");
         if (version === 0) {
           db.exec(
             readFileSync(new URL("./schema.sql", import.meta.url), "utf8"),

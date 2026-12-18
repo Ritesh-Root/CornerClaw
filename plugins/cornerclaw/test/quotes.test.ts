@@ -457,7 +457,7 @@ test("invalid or duplicate targets leave no partial request", () => {
 
 test("the collector takes no write lock and exits when the final reply arrives", async () => {
   const { config } = fixture();
-  const dir = mkdtempSync(join(tmpdir(), "bazaar-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "cornerclaw-test-"));
   const path = join(dir, "test.db");
   const db = openDb(path);
   const peer = openDb(path);
@@ -584,7 +584,7 @@ test("a skipped notification gets a single correction without extending the requ
 });
 
 test("v1 database upgrade preserves inventory and a stable pseudonym on reopen", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bazaar-upgrade-"));
+  const dir = mkdtempSync(join(tmpdir(), "cornerclaw-upgrade-"));
   const path = join(dir, "test.db");
   onTestFinished(() => {
     rmSync(dir, { recursive: true, force: true });
@@ -609,7 +609,7 @@ test("v1 database upgrade preserves inventory and a stable pseudonym on reopen",
 
 test("an owner's turn quotes an off-list price only with the owner's own quote command", async () => {
   const { config } = fixture();
-  const dir = mkdtempSync(join(tmpdir(), "bazaar-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "cornerclaw-test-"));
   const db = openDb(join(dir, "test.db"));
   onTestFinished(() => {
     db.close();

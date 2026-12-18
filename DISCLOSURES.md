@@ -1,6 +1,6 @@
 # Disclosures
 
-ClawBazaar development began on December 17, 2026 for the DEV OpenClaw Challenge, Round 2. This repository was initialized for the challenge. The product brief and starting SQL schema came from the project author. Codex and Claude (Anthropic) assisted with implementation, review, documentation and testing.
+CornerClaw development began on December 17, 2026 for the DEV OpenClaw Challenge, Round 2. This repository was initialized for the challenge. The product brief and starting SQL schema came from the project author. Codex and Claude (Anthropic) assisted with implementation, review, documentation and testing.
 
 - The plugin runs on [OpenClaw](https://github.com/openclaw/openclaw) 2026.12.14. The installed SDK and official guides informed the implementation.
 - Runtime dependencies include [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) and [TypeBox](https://github.com/sinclairzx81/typebox).

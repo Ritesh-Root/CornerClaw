@@ -1,6 +1,6 @@
 {
-  "id": "bazaar",
-  "name": "ClawBazaar",
+  "id": "cornerclaw",
+  "name": "CornerClaw",
   "description": "Shop inventory, time-limited quotes and walk-in holds",
   "categories": ["other"],
   "activation": {

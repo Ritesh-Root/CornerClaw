@@ -4,16 +4,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { openDb } from "../plugins/bazaar/src/db.js";
-import { invoke } from "../plugins/bazaar/src/index.js";
-import { maintain } from "../plugins/bazaar/src/maintain.js";
-import { staleReport } from "../plugins/bazaar/src/tools/inventory.js";
-import { after } from "../plugins/bazaar/src/tools/shared.js";
+import { openDb } from "../plugins/cornerclaw/src/db.js";
+import { invoke } from "../plugins/cornerclaw/src/index.js";
+import { maintain } from "../plugins/cornerclaw/src/maintain.js";
+import { staleReport } from "../plugins/cornerclaw/src/tools/inventory.js";
+import { after } from "../plugins/cornerclaw/src/tools/shared.js";
 import { center } from "./fixtures.js";
 import { settings } from "./config.js";
 
 const { plugin } = settings();
-const temp = mkdtempSync(join(tmpdir(), "clawbazaar-day-"));
+const temp = mkdtempSync(join(tmpdir(), "cornerclaw-day-"));
 const copy = join(temp, "day.db");
 const source = new Database(plugin.dbPath, {
   readonly: true,

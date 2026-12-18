@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Config } from "../plugins/bazaar/src/identity.js";
+import type { Config } from "../plugins/cornerclaw/src/identity.js";
 export function settings(env: NodeJS.ProcessEnv = process.env) {
   const template = JSON.parse(
     readFileSync(
@@ -8,12 +8,12 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
       "utf8",
     ),
   );
-  const plugin: Config = template.plugins.entries.bazaar.config;
-  plugin.dbPath = resolve(env.BAZAAR_DB_PATH || plugin.dbPath);
-  plugin.currency = env.BAZAAR_CURRENCY || plugin.currency;
+  const plugin: Config = template.plugins.entries.cornerclaw.config;
+  plugin.dbPath = resolve(env.CORNERCLAW_DB_PATH || plugin.dbPath);
+  plugin.currency = env.CORNERCLAW_CURRENCY || plugin.currency;
   if (!["INR", "USD"].includes(plugin.currency))
     throw new Error("Expected INR or USD");
-  template.plugins.load.paths = [resolve("plugins/bazaar")];
+  template.plugins.load.paths = [resolve("plugins/cornerclaw")];
   for (const entry of Object.values(template.agents.entries) as {
     workspace: string;
   }[]) {
@@ -21,10 +21,10 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
   }
   template.skills.load.extraDirs = [resolve("skills")];
   // Keep model secrets as runtime references rather than writing keys to config files.
-  const provider = template.models.providers["bazaar-local"];
+  const provider = template.models.providers["cornerclaw-local"];
   const endpoint = env.MODEL_BASE_URL;
   const model = env.MODEL_ID;
-  if (env.MODEL_PROVIDER && env.MODEL_PROVIDER !== "bazaar-local") {
+  if (env.MODEL_PROVIDER && env.MODEL_PROVIDER !== "cornerclaw-local") {
     if (env.MODEL_PROVIDER !== "openai-compatible" || !endpoint || !model)
       throw new Error(
         "Use MODEL_PROVIDER=openai-compatible with MODEL_BASE_URL and MODEL_ID.",
@@ -57,8 +57,8 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
     provider.models[0].input =
       env.MODEL_VISION === "true" ? ["text", "image"] : ["text"];
     delete template.secrets;
-    template.models.providers = { "bazaar-api": provider };
-    template.agents.defaults.model.primary = "bazaar-api/" + model;
+    template.models.providers = { "cornerclaw-api": provider };
+    template.agents.defaults.model.primary = "cornerclaw-api/" + model;
   }
   if (template.secrets)
     template.secrets.providers.localmodel.path = resolve(

@@ -1,12 +1,12 @@
-![The ClawBazaar shopkeeper holds up a pair of yellow socks with a ₹99 price tag under a striped awning.](docs/img/banner.png)
+![The CornerClaw shopkeeper holds up a pair of yellow socks with a 99 price tag under a striped awning.](docs/img/banner.png)
 
-# ClawBazaar
+# CornerClaw
 
 **Which shop has a pair of socks I can walk over and buy right now?**
 
-In Koramangala, the answer might be a ₹99 pair just 400 metres away. The shopkeeper knows it’s on the shelf. How do you find out without calling every shop? ClawBazaar gives each shop an OpenClaw agent that can check stock and quote a price. Ask once in WebChat, compare nearby offers, then reserve a pair for the walk over.
+In Koramangala, the answer might be a ₹99 pair just 400 metres away. The shopkeeper knows it’s on the shelf. How do you find out without calling every shop? CornerClaw gives each shop an OpenClaw agent that can check stock and quote a price. Ask once in WebChat, compare nearby offers, then reserve a pair for the walk over.
 
-[Watch the 2:37 demo](https://github.com/Ritesh-Root/ClawBazaar/releases/download/v1.0.0/ClawBazaar-demo.mp4) · [Try it locally](#try-webchat) · [See the agent conversation](docs/agent-session-transcript.md) · [Explore the architecture](#how-it-works) · [Run the demo](docs/demo-script.md)
+[Watch the 2:37 demo](https://github.com/Ritesh-Root/CornerClaw/releases/download/v1.0.0/CornerClaw-demo.mp4) · [Try it locally](#try-webchat) · [See the agent conversation](docs/agent-session-transcript.md) · [Explore the architecture](#how-it-works) · [Run the demo](docs/demo-script.md)
 
 ## One message, two offers
 
@@ -40,7 +40,7 @@ npm run gateway
 npm run dashboard
 ```
 
-Leave the model running in one terminal. Its first launch downloads about 3.5 GB of checksum-verified files. Once the server reports that the model has loaded, start the Gateway in a second terminal. Run the dashboard command in a third terminal and select **ClawBazaar**. Stop the two foreground processes with Ctrl+C when finished. Keep dashboard handoff links private.
+Leave the model running in one terminal. Its first launch downloads about 3.5 GB of checksum-verified files. Once the server reports that the model has loaded, start the Gateway in a second terminal. Run the dashboard command in a third terminal and select **CornerClaw**. Stop the two foreground processes with Ctrl+C when finished. Keep dashboard handoff links private.
 
 The local model launcher targets Apple silicon. For another machine or an existing OpenAI-compatible endpoint, see [Model options](#model-options). The Gateway uses loopback port 19871. The model uses 19870. The scripts leave your regular OpenClaw profile alone.
 
@@ -80,17 +80,17 @@ Read the recorded [shopper conversation](docs/agent-session-transcript.md), [wal
 | `npm run e2e -- --photo`                               | A shop owner sends [a price board](scripts/photo/price-board.png). Three drafts appear and go live after OK.          |
 | `npm run simulate-day`                                 | Runs a day of housekeeping on a copy of the database and prints auto-accepted, expired, no-show and purged counts     |
 
-The end-to-end checks need the model server running. They start their own temporary authenticated Gateway, use WebChat's `chat.send`, `agent.wait` and `chat.history`, then compare the replies with actual SQLite rows. Test shops are open all day. The fixture is removed on exit. Append `--record` to save the curated transcript. Review generated text before sharing. The debug setting `BAZAAR_KEEP_TEST=1` retains private Gateway state in an ignored directory, including credentials. Never publish it.
+The end-to-end checks need the model server running. They start their own temporary authenticated Gateway, use WebChat's `chat.send`, `agent.wait` and `chat.history`, then compare the replies with actual SQLite rows. Test shops are open all day. The fixture is removed on exit. Append `--record` to save the curated transcript. Review generated text before sharing. The debug setting `CORNERCLAW_KEEP_TEST=1` retains private Gateway state in an ignored directory, including credentials. Never publish it.
 
 ## How it works
 
-![The buyer messages shop agents. Both sides call tools in the Bazaar plugin, which stores data in SQLite. Daily cron jobs prompt the shops.](docs/img/architecture.png)
+![The buyer messages shop agents. Both sides call tools in the CornerClaw plugin, which stores data in SQLite. Daily cron jobs prompt the shops.](docs/img/architecture.png)
 
-One OpenClaw Gateway hosts a buyer agent and five shop agents. They use [two skills](skills) and [12 registry tools](plugins/bazaar/src/tools). Each shop owner manages stock through their own agent. A daily cron job asks each owner which prices still hold. The five jobs start two minutes apart so one local model can answer them in turn.
+One OpenClaw Gateway hosts a buyer agent and five shop agents. They use [two skills](skills) and [12 registry tools](plugins/cornerclaw/src/tools). Each shop owner manages stock through their own agent. A daily cron job asks each owner which prices still hold. The five jobs start two minutes apart so one local model can answer them in turn.
 
 1. **Ask.** In WebChat, the buyer extracts item keywords, a location, the type of request and an optional budget. `search_nearby` checks active listings and available quantities. Buyback requires a verified shop.
 2. **Quote.** `quote_request_create` rounds the location, stores an opaque buyer reference and starts a 60-second window. The buyer uses `sessions_send` to send a request ID to each matching shop. If the buyer misses a shop, the plugin lists the missed targets once and keeps the original deadline. Each shop calls `quote_request_open`, checks its listings and uses `quote_submit` to write a structured offer through the plugin to SQLite.
-3. **Rank.** `quote_collect` waits without blocking writes, marks any fallback price as unconfirmed and returns up to three open offers to chat. [TypeScript](plugins/bazaar/src/ranking.ts) weighs price, distance, freshness, trust and service turnaround. Buyback favors higher offers.
+3. **Rank.** `quote_collect` waits without blocking writes, marks any fallback price as unconfirmed and returns up to three open offers to chat. [TypeScript](plugins/cornerclaw/src/ranking.ts) weighs price, distance, freshness, trust and service turnaround. Buyback favors higher offers.
 4. **Hold.** The shopper can ask for directions or reserve a product with `hold_item`. A separate message alerts the shop. Its owner can ask “Which holds are pending?”, sees each hold ID with its India-time deadline, and replies “Accept hold <ID>” or “Decline hold <ID>”. `hold_respond` records the decision only when it matches the owner's own message, and an off-list price needs the owner's own “Quote <request ID> <price>”. A listing price or shop name changes only to what the owner typed in that message. Shop agents cannot message the buyer, forward this private inbox, edit stock or approve reservations.
 
 | Who can act                                 | Registry tools                                                                             |
@@ -115,7 +115,7 @@ The clock starts when the shopper asks for the hold. Both pending and accepted h
 | `pending`         | The deadline passes before acceptance                                       | `expired`  |
 | `accepted`        | The deadline passes, with no way to record pickup in this demo              | `no_show`  |
 
-The [maintenance service](plugins/bazaar/src/maintain.ts) checks every 2 minutes without calling a model. It accepts an unanswered hold after at least 2 minutes if the listing is active and stock still covers it. In practice that takes 2 to 4 minutes. Silence lowers the shop’s trust and response scores at most once in 24 hours.
+The [maintenance service](plugins/cornerclaw/src/maintain.ts) checks every 2 minutes without calling a model. It accepts an unanswered hold after at least 2 minutes if the listing is active and stock still covers it. In practice that takes 2 to 4 minutes. Silence lowers the shop’s trust and response scores at most once in 24 hours.
 
 ### A shop’s day
 
@@ -139,7 +139,7 @@ npm run cron:setup
 
 The default is Qwen3.5 4B Q4_K_M via llama.cpp b13417, served locally with its vision projector, so shop owners can send photos. Tests used a Mac with an Apple M5 and 16 GB of memory. For an alternative, copy [.env.example](.env.example) to `.env`, choose `MODEL_PROVIDER=openai-compatible`, set `MODEL_BASE_URL` including the API prefix, and set `MODEL_ID` and any required `MODEL_API_KEY`. Use an endpoint that supports tool calling, streaming chat completions and at least a 32K context. Set `MODEL_VISION=true` only if the endpoint supports images. Rerun setup and use the existing server in place of `npm run model`. Hosted providers receive chat and tool context and may charge for inference.
 
-Setup builds the plugin, resolves absolute paths from [the template](config/openclaw.config.example.json), migrates the database, restores missing fixtures, validates the config and verifies runtime tool registration. Existing prices survive reseeding. The generated `.openclaw/`, local model files and `data/bazaar.db` are private. Edit source config and skills in the repo. To enable the staged secret check in a new checkout, run `git config --local core.hooksPath .githooks`.
+Setup builds the plugin, resolves absolute paths from [the template](config/openclaw.config.example.json), migrates the database, restores missing fixtures, validates the config and verifies runtime tool registration. Existing prices survive reseeding. The generated `.openclaw/`, local model files and `data/cornerclaw.db` are private. Edit source config and skills in the repo. To enable the staged secret check in a new checkout, run `git config --local core.hooksPath .githooks`.
 
 ## Limitations and future work
 

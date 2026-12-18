@@ -86,7 +86,7 @@ test("six workspace identities match the seeded registry and each loads one firs
           .get(role.vendor_id),
       ).toBe(id);
     }
-    const expected = "bazaar-" + role.role;
+    const expected = "cornerclaw-" + role.role;
     expect(entries[id].skills).toEqual([expected]);
     const persona = readFileSync(
       join(entries[id].workspace, "AGENTS.md"),
@@ -138,18 +138,18 @@ test("custom endpoints use secret references independently of vision and reject 
     MODEL_BASE_URL: "https://models.example.org/v1",
   };
   const { template } = settings({ ...options, MODEL_API_KEY: "fixture-only" });
-  expect(template.models.providers["bazaar-api"].apiKey).toEqual({
+  expect(template.models.providers["cornerclaw-api"].apiKey).toEqual({
     source: "env",
     provider: "default",
     id: "MODEL_API_KEY",
   });
   expect(JSON.stringify(template)).not.toContain("fixture-only");
-  expect(template.models.providers["bazaar-api"].models[0].input).toEqual([
+  expect(template.models.providers["cornerclaw-api"].models[0].input).toEqual([
     "text",
   ]);
   expect(
     settings({ ...options, MODEL_VISION: "true" }).template.models.providers[
-      "bazaar-api"
+      "cornerclaw-api"
     ].models[0].input,
   ).toEqual(["text", "image"]);
   for (const endpoint of [

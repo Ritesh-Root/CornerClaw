@@ -1,5 +1,5 @@
 ---
-name: bazaar-buyer
+name: cornerclaw-buyer
 description: Find the best nearby shop for a product, repair or tailoring service, or buyback offer by collecting live quotes from local vendor agents.
 ---
 

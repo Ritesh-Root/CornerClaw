@@ -7,7 +7,7 @@ import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { settings } from "./config.js";
-import { openDb } from "../plugins/bazaar/src/db.js";
+import { openDb } from "../plugins/cornerclaw/src/db.js";
 import { seed } from "./fixtures.js";
 
 const run = promisify(execFile);
@@ -147,7 +147,7 @@ export async function testGateway(options: { silentShop?: boolean } = {}) {
       clearTimeout(fallback);
     }
     db.close();
-    if (process.env.BAZAAR_KEEP_TEST === "1") {
+    if (process.env.CORNERCLAW_KEEP_TEST === "1") {
       writeFileSync(join(state, "gateway.log"), log, { mode: 0o600 });
       console.log("Private test state retained at", state);
     } else rmSync(state, { recursive: true, force: true });
@@ -172,7 +172,7 @@ export async function testGateway(options: { silentShop?: boolean } = {}) {
       115000,
     );
     const history = await rpc("chat.history", { sessionKey, limit: 40 });
-    if (process.env.BAZAAR_KEEP_TEST === "1")
+    if (process.env.CORNERCLAW_KEEP_TEST === "1")
       writeFileSync(
         join(state, "history-" + ack.runId + ".json"),
         JSON.stringify(history, null, 2),
