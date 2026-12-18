@@ -1,8 +1,32 @@
+![The ClawBazaar shopkeeper holds up a pair of yellow socks with a ₹99 price tag under a striped awning.](docs/img/banner.png)
+
 # ClawBazaar
 
-A shopper needs one pair of socks. A shop 400 metres away has them, but its stock is offline and a small delivery order may carry extra fees. ClawBazaar lets the shopper ask once, compare local offers, then walk over. Each shop gets an OpenClaw agent and can update inventory in chat.
+**Which shop has a pair of socks I can walk over and buy right now?**
 
-**Milestone 3** runs locally through OpenClaw WebChat. One buyer and five shop agents use two first-party skills and 12 registry tools. All shops, offers, verification flags and locations are fictional. The target is [All I Want for Clawmas](https://dev.to/challenges/openclaw-2026-12-16).
+In Koramangala, the answer might be a ₹99 pair just 400 metres away. The shopkeeper knows it’s on the shelf. How do you find out without calling every shop? ClawBazaar gives each shop an OpenClaw agent that can check stock and quote a price. Ask once in WebChat, compare nearby offers, then reserve a pair for the walk over.
+
+[Try it locally](#try-webchat) · [See the agent conversation](docs/agent-session-transcript.md) · [Explore the architecture](#how-it-works) · [Run the demo](docs/demo-script.md)
+
+## One message, two offers
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/quote-round.png">
+  <img src="docs/img/quote-round.gif" alt="A shopper asks for socks, a shop checks stock, and the buyer ranks ₹99 ahead of ₹119.">
+</picture>
+
+> **Shopper** I am in Koramangala. Socks, fast, I will walk.
+>
+> **Buyer agent**
+>
+> 1. Daily Threads Garments — ₹99 · 0.4 km · ✅ live quote
+> 2. PhoneHub Electronics — ₹119 · 1.02 km · ✅ live quote
+>
+> Reply "hold 1" for a 15-minute hold or "map 1" for directions.
+
+In this [recorded session](docs/agent-session-transcript.md), the last quote arrived after 59.1 seconds. The shopper saw the full reply after 90 seconds. Both shop agents ran on one Mac with a local 4B model.
+
+Built for [All I Want for Clawmas](https://dev.to/challenges/openclaw-2026-12-16). The demo uses fictional shops, inventory, prices, verification flags and locations.
 
 ## Try WebChat
 
@@ -29,7 +53,13 @@ Use a fresh buyer chat for each example. Keep the hold follow-up in the same cha
 - “Sell my broken Redmi Note 10 near Koramangala. Who offers the most?”
 - “Which 5G phones under ₹12,000 are available in Koramangala?”
 
-Select a ranked product in a separate message such as “hold 1”. The plugin checks the selection, quantity and duration against that chat before it reserves stock. A pending hold reserves one unit for 15 minutes by default. The shop owner can accept or decline. If the owner stays silent for 2 minutes and the listing is still active with enough stock, the hold is accepted automatically and the shop's trust and response scores drop slightly, at most once a day. The check runs every 2 minutes, so this happens 2 to 4 minutes after the hold. To test owner chat as the local Gateway operator, select a vendor agent in a separate chat, ask for its listings, then try “Draft cotton gloves ₹120, 6 pairs” and approve the draft after review. A shop owner can also send a photo of a price board. The agent turns each line into a draft and publishes only after the owner says OK. The regular demo uses India time and shop hours. Closed shops appear separately. The isolated checks below work after hours.
+Send “hold 1” as a separate message. The plugin checks the selection, quantity and duration against that chat before it reserves stock. A [pending hold](#housekeeping-and-freshness) reserves one unit for 15 minutes by default.
+
+### Try the shop side
+
+As the local Gateway operator, open **Daily Threads Garments** in a separate chat. Ask for its listings, then send “Draft cotton gloves ₹120, 6 pairs” or attach [this price board](scripts/photo/price-board.png) with “Here is my price board. Add these items. Wait for my OK before publishing.” Compare the drafts to the board before approving them. The [recorded photo session](docs/photo-transcript.md) shows the image and both turns.
+
+The regular demo follows India time and shop hours. Closed shops appear separately. The isolated checks below work after hours.
 
 ## Reproduce the checks
 
@@ -44,32 +74,21 @@ Read the recorded [shopper conversation](docs/agent-session-transcript.md), [sil
 | `npm run e2e -- --silent-shop`                         | One shop receives the request with its tools disabled, exercising the full 60-second deadline                         |
 | `npm run e2e -- --service`, `--product` or `--buyback` | A single live scenario                                                                                                |
 | `npm run e2e -- --owner`                               | An authenticated shop operator creates and approves one service draft                                                 |
-| `npm run e2e -- --photo`                               | A shop owner sends [a price-board photo](scripts/photo/price-board.png); three drafts appear, then go live after OK   |
+| `npm run e2e -- --photo`                               | A shop owner sends [a price board](scripts/photo/price-board.png). Three drafts appear and go live after OK.          |
 | `npm run simulate-day`                                 | Runs a day of housekeeping on a copy of the database and prints auto-accepted, expired, no-show and purged counts     |
 
 The end-to-end checks need the model server running. They start their own temporary authenticated Gateway, use WebChat's `chat.send`, `agent.wait` and `chat.history`, then compare the replies with actual SQLite rows. Test shops are open all day. The fixture is removed on exit. Append `--record` to save the curated transcript. Review generated text before sharing. The debug setting `BAZAAR_KEEP_TEST=1` retains private Gateway state in an ignored directory, including credentials. Never publish it.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  Chat[Shopper in WebChat] --> B[Buyer agent]
-  B -->|search_nearby and quote_request_create| P[Bazaar plugin]
-  B -->|sessions_send with opaque ID| V[Matching shop agents]
-  V -->|quote_request_open and quote_submit| P
-  P <-->|transactions| DB[(SQLite)]
-  B -->|quote_collect| P
-  P -->|ranked offers| B
-  B -->|hold_item| P
-  B -->|hold notification| V
-  Owner[Shop owner] --> V
-  V -->|listing_upsert and hold_respond| P
-```
+![The buyer messages shop agents. Both sides call tools in the Bazaar plugin, which stores data in SQLite. Daily cron jobs prompt the shops.](docs/img/architecture.png)
 
-1. The buyer skill extracts short item keywords, a kind, a location and an optional budget. Search checks active listings and available quantities. Buyback requires a verified shop.
-2. The plugin rounds the location, stores an opaque buyer reference and starts a 60-second request. OpenClaw queues each notification as a separate shop turn. If the buyer skips a send, the plugin lists the missed targets once and keeps the original deadline. Vendor agents consult their own listings and submit structured quotes to SQLite.
-3. The collector waits without locking out other agents. It labels a silent shop's listed price as unconfirmed. Ranking runs in TypeScript and considers price, distance, freshness, trust and service turnaround. Buyback favors higher offers. The collector delivers up to three open offers directly to chat. The shopper can then ask for directions.
-4. The buyer can reserve an available product. Pending and accepted holds reduce available stock until expiry. The shop receives a separate notification. An owner can ask “Which holds are pending?” in the shop chat. A peer cannot forward this private inbox, edit stock or approve reservations.
+One OpenClaw Gateway hosts a buyer agent and five shop agents. They use [two skills](skills) and [12 registry tools](plugins/bazaar/src/tools). Each shop owner manages stock through their own agent. A daily cron job asks each owner which prices still hold.
+
+1. **Ask.** In WebChat, the buyer extracts item keywords, a location, the type of request and an optional budget. `search_nearby` checks active listings and available quantities. Buyback requires a verified shop.
+2. **Quote.** `quote_request_create` rounds the location, stores an opaque buyer reference and starts a 60-second window. The buyer uses `sessions_send` to send a request ID to each matching shop. If the buyer misses a shop, the plugin lists the missed targets once and keeps the original deadline. Each shop calls `quote_request_open`, checks its listings and uses `quote_submit` to write a structured offer through the plugin to SQLite.
+3. **Rank.** `quote_collect` waits without blocking writes, marks any fallback price as unconfirmed and returns up to three open offers to chat. [TypeScript](plugins/bazaar/src/ranking.ts) weighs price, distance, freshness, trust and service turnaround. Buyback favors higher offers.
+4. **Hold.** The shopper can ask for directions or reserve a product with `hold_item`. A separate message alerts the shop. Its owner can ask “Which holds are pending?” and accept or decline through `hold_respond`. Other agents cannot forward this private inbox, edit stock or approve reservations.
 
 | Who can act                                 | Registry tools                                                                             |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -81,15 +100,37 @@ flowchart LR
 
 ## Housekeeping and freshness
 
-The plugin runs a maintenance service every 2 minutes inside the Gateway. It needs no model. It accepts holds the owner left unanswered for 2 minutes, expires holds after their 15 minutes, deletes quote requests and their rounded locations after 24 hours and drops audit rows after 7 days.
+![The shopkeeper sets aside the socks beside an hourglass. The tag says HOLD 15 MIN.](docs/img/hold.png)
 
-Each morning at 9:00 India time, every shop agent shows its owner the ten listings confirmed longest ago and asks whether they are still correct. Register these jobs once with the Gateway running:
+The clock starts when the shopper asks for the hold. Both pending and accepted holds reserve stock until the original deadline. Accepting a hold keeps the same deadline.
+
+| Starting state    | Event                                                                       | New state  |
+| ----------------- | --------------------------------------------------------------------------- | ---------- |
+| Available product | The shopper sends “hold 1” for the first ranked product                     | `pending`  |
+| `pending`         | The owner agrees, or the automatic check finds a qualifying unanswered hold | `accepted` |
+| `pending`         | The owner says no                                                           | `declined` |
+| `pending`         | The deadline passes before acceptance                                       | `expired`  |
+| `accepted`        | The deadline passes, with no way to record pickup in this demo              | `no_show`  |
+
+The [maintenance service](plugins/bazaar/src/maintain.ts) checks every 2 minutes without calling a model. It accepts an unanswered hold after at least 2 minutes if the listing is active and stock still covers it. In practice that takes 2 to 4 minutes. Silence lowers the shop’s trust and response scores at most once in 24 hours.
+
+### A shop’s day
+
+With the Gateway running, register the daily freshness jobs once. Repeating the command is safe.
 
 ```sh
 npm run cron:setup
 ```
 
-Running it again does not add duplicates. `npm run reset-demo` deletes all holds, requests and inventory edits, restores the fictional inventory and marks three PhoneHub listings as two days old, so the freshness check has something to show.
+| When                     | What happens                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| 09:00 India time         | Each agent shows its owner the ten listings confirmed longest ago and asks “Still correct?” |
+| Every 2 minutes          | The maintenance service accepts silent holds and expires old ones                           |
+| Any time                 | The owner sends a price-board photo or types a change. Drafts wait for OK.                  |
+| 24 hours after a request | The request and the shopper's rounded location are deleted                                  |
+| After 7 days             | The service deletes old audit entries                                                       |
+
+`npm run reset-demo` deletes all holds, requests and inventory edits, restores the fictional inventory and marks three PhoneHub listings as two days old, so the freshness check has something to show.
 
 ## Model options
 
@@ -101,7 +142,7 @@ Setup builds the plugin, resolves absolute paths from [the template](config/open
 
 The 60-second window starts when the registry opens a request. A full chat turn also includes time for the model to interpret the question, search and present the result. On this Mac, cold starts, repeated runs under load or a silent shop can put the full turn over the 75-second target. The transcripts report both timings.
 
-This is a single-operator demo. Model output can vary. An agent quote reflects its registry, which can be stale. Stock is reserved locally and the demo has no physical shop integration. Use only fictional details. Gateway transcripts are separate from the registry. Telegram delivery is not wired up yet; the demo uses WebChat. Photo reading depends on a small local model, so the owner must review every draft. A hold that was accepted and then expired counts as a no-show, because the demo has no step to mark a pickup as complete.
+This is a single-operator WebChat demo. Telegram delivery is not wired up yet. The registry can be stale, and a local hold cannot reserve stock on a real shop shelf. There is no pickup confirmation, so an expired accepted hold counts as a no-show. Model output can vary. Owners should check every photo draft before publishing. Gateway transcripts are separate from the registry. Use only fictional details.
 
 Payments, delivery, reviews, verification/KYC, multi-city support, standalone apps, an official WhatsApp Business integration and open protocols such as ONDC are future work.
 

@@ -4,17 +4,19 @@ Recorded via OpenClaw chat.send and chat.history using bazaar-local/qwen3.5-4b. 
 
 ## Price board photo
 
-**Owner** Here is my price board. Add these items. Wait for my OK before publishing. [photo attached]
+**Owner** Here is my price board. Add these items. Wait for my OK before publishing.
+
+![The attached shop board lists woollen gloves, a kids winter cap and a knitted muffler with their prices and quantities.](../scripts/photo/price-board.png)
 
 **Shop agent**
 
-> I've added all three items as drafts:
+> I've added all three items to your shop's inventory as drafts:
 >
-> 1. **Woollen gloves** - Rs 199, 10 pcs (ID: 768ea84e8b76bd657ccb)
-> 2. **Kids winter cap** - Rs 149, 6 pcs (ID: 6b3784afb8a9988a73ce)
-> 3. **Knitted muffler** - Rs 249, 4 pcs (ID: c12fd218dcfc6d1d09fd)
+> 1. **Woolen gloves** - Rs 199, 10 pcs (ID: efd2661aeff4bb7b4252)
+> 2. **Kids winter cap** - Rs 149, 6 pcs (ID: 1729c0ed58987299b1dd)
+> 3. **Knitted muffler** - Rs 249, 4 pcs (ID: 0c280ce9a418e508e9d9)
 >
-> Waiting for your OK to publish these listings.
+> All items are in draft status and ready for your review. Please confirm when you're OK to publish them.
 
 ## Approve photo drafts
 
@@ -24,8 +26,10 @@ Recorded via OpenClaw chat.send and chat.history using bazaar-local/qwen3.5-4b. 
 
 > All three items have been published successfully:
 >
-> 1. **Woollen gloves** - Rs 199, 10 pcs
+> 1. **Woolen gloves** - Rs 199, 10 pcs
 > 2. **Kids winter cap** - Rs 149, 6 pcs
 > 3. **Knitted muffler** - Rs 249, 4 pcs
+>
+> Your inventory is now live on the platform.
 
 The shop agent read the photo, stored three drafts for Daily Threads Garments, and published them only after the owner said OK.

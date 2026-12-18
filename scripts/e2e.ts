@@ -419,7 +419,13 @@ async function photoRound() {
       content: board,
     },
   ]);
-  record("Price board photo", request + " [photo attached]", draft, true);
+  record(
+    "Price board photo",
+    request +
+      "\n\n![The attached shop board lists woollen gloves, a kids winter cap and a knitted muffler with their prices and quantities.](../scripts/photo/price-board.png)",
+    draft,
+    true,
+  );
   const rows = () =>
     db
       .prepare(

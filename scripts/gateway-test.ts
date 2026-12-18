@@ -94,6 +94,31 @@ export async function testGateway(options: { silentShop?: boolean } = {}) {
   child.stdout.on("data", record);
   child.stderr.on("data", record);
   async function rpc(method: string, params: object = {}, timeout = 10000) {
+    const ownerChat =
+      method === "chat.send" &&
+      "sessionKey" in params &&
+      String(params.sessionKey).startsWith("agent:vendor-");
+    // A full-resolution photo exceeds the OS argument limit for --params.
+    // Use the CLI's RPC helper with the same isolated Gateway and chat scopes.
+    if (method === "chat.send" && "attachments" in params) {
+      const { callGatewayFromCli } =
+        await import("openclaw/plugin-sdk/gateway-runtime");
+      return callGatewayFromCli(
+        method,
+        {
+          url: `ws://127.0.0.1:${port}`,
+          token,
+          json: true,
+          timeout: String(timeout),
+        },
+        params,
+        {
+          sharedStateMode: "read-only",
+          deviceIdentity: null,
+          ...(ownerChat ? { scopes: ["operator.admin"] } : {}),
+        },
+      );
+    }
     const { stdout } = await run(
       process.execPath,
       [
@@ -102,12 +127,7 @@ export async function testGateway(options: { silentShop?: boolean } = {}) {
         "gateway",
         "call",
         method,
-        ...(method === "chat.send" &&
-        String((params as { sessionKey?: string }).sessionKey).startsWith(
-          "agent:vendor-",
-        )
-          ? ["--admin"]
-          : []),
+        ...(ownerChat ? ["--admin"] : []),
         "--json",
         "--timeout",
         String(timeout),
