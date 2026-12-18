@@ -2,7 +2,7 @@
 
 ![ClawBazaar’s shopkeeper offers yellow socks for ₹99.](img/banner.png)
 
-**Target length · 2 minutes 30 seconds.** Open on the socks. Come back to that same pair when the shopper gets directions. The shops and inventory are fictional. Use actual WebChat replies for the results and label any cuts that shorten a wait.
+**Target length · 2 minutes 30 seconds.** The finished cut runs 2:37 and is attached to the [v1.0.0 release](https://github.com/Ritesh-Root/ClawBazaar/releases/download/v1.0.0/ClawBazaar-demo.mp4). Open on the socks. Come back to that same pair when the shopper gets directions. The shops and inventory are fictional. Use actual WebChat replies for the results and label any cuts that shorten a wait.
 
 [Title image](img/banner.png) · [Quote animation](img/quote-round.gif) · [Still version](img/quote-round.png) · [Architecture](img/architecture.png) · [Hold](img/hold.png) · [Photo to upload](../scripts/photo/price-board.png)
 
@@ -52,9 +52,9 @@ npm run dashboard                    # Select ClawBazaar
 
 ### 1:30–2:05 · Walk to the shop
 
-**Show** a new buyer chat. Send “I am in Koramangala. Socks, fast, I will walk.” Play the [quote sequence](img/quote-round.gif) once during the wait. Return to the [actual ranked reply](agent-session-transcript.md#walk-in-product). Send “Hold 1. Please send directions.” Show the pending receipt and directions, then the [hold tag](img/hold.png). Switch to Daily Threads and ask “Which holds are pending?” before the automatic check runs.
+**Show** a new buyer chat. Send “I am in Koramangala. Socks, fast, I will walk.” Play the [quote sequence](img/quote-round.gif) once during the wait. Return to the [actual ranked reply](agent-session-transcript.md#walk-in-product). Send “Hold 1. Please send directions.” Show the pending receipt and directions, then the [hold tag](img/hold.png). Switch to Daily Threads and ask “Which holds are pending? Show the hold ID, item, quantity and expiry.” before the automatic check runs. Send “Accept hold <ID>” with the ID from that reply.
 
-> Back to the socks. Two shops answer. Daily Threads is closer and cheaper. I ask for one pair, and the shop sets it aside for fifteen minutes. I get directions. The owner sees the request in their own chat and can accept or decline.
+> Back to the socks. Two shops answer. Daily Threads is closer and cheaper. I ask for one pair, and the shop sets it aside for fifteen minutes. I get directions. The owner sees the same deadline, and can accept the exact hold by its ID. Accepting keeps the original expiry.
 
 ### 2:05–2:22 · What happens tomorrow?
 
@@ -72,15 +72,15 @@ npm run dashboard                    # Select ClawBazaar
 
 Use these commands for repeatable takes. Keep the local model running. Each end-to-end check starts its own temporary Gateway.
 
-| Take        | Command                        | What to keep in the edit                                      |
-| ----------- | ------------------------------ | ------------------------------------------------------------- |
-| Tailor      | `npm run e2e -- --owner`       | One ₹850 jacket relining draft, then approval                 |
-| Price board | `npm run e2e -- --photo`       | The image, three drafts and publication after approval        |
-| Repair      | `npm run e2e -- --silent-shop` | Two replies, one fallback and the original 60-second deadline |
-| Buyback     | `npm run e2e -- --buyback`     | The higher offer first                                        |
-| Walk-in     | `npm run e2e -- --product`     | Prices, pending receipt and directions                        |
+| Take        | Command                        | What to keep in the edit                                                      |
+| ----------- | ------------------------------ | ----------------------------------------------------------------------------- |
+| Tailor      | `npm run e2e -- --owner`       | One ₹850 jacket relining draft, then approval                                 |
+| Price board | `npm run e2e -- --photo`       | The image, three drafts and publication after approval                        |
+| Repair      | `npm run e2e -- --silent-shop` | Two replies, one fallback and the original 60-second deadline                 |
+| Buyback     | `npm run e2e -- --buyback`     | The higher offer first                                                        |
+| Walk-in     | `npm run demo`                 | Prices, pending receipt, directions, the owner's inbox and “Accept hold <ID>” |
 
-To capture the morning question on demand, find `freshness-phonehub` in the list, run that job and open PhoneHub’s chat.
+The five morning jobs run two minutes apart from 09:00 India time. To capture the morning question on demand, find `freshness-phonehub` in the list, run that job and open PhoneHub’s chat.
 
 ```sh
 npm run openclaw -- automations list

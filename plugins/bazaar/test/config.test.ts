@@ -2,8 +2,63 @@ import { expect, test } from "vitest";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { settings } from "../../../scripts/config.js";
+import {
+  freshnessMessage,
+  freshnessPlan,
+  freshnessZone,
+} from "../../../scripts/freshness.js";
 import { tools, type Name } from "../src/index.js";
 import { fixture } from "./fixture.js";
+
+test("morning jobs use distinct India time slots beyond the model timeout", () => {
+  const { template } = settings();
+  const shops = Object.keys(template.agents.entries).filter((id) =>
+    id.startsWith("vendor-"),
+  );
+  const slots = shops.map((shop, i) => {
+    const { args } = freshnessPlan(shop, i, []);
+    expect(args[0]).toBe("add");
+    expect(args[args.indexOf("--tz") + 1]).toBe("Asia/Kolkata");
+    expect(args).toContain("--no-deliver");
+    return args[args.indexOf("--cron") + 1];
+  });
+  expect(slots).toEqual([
+    "0 9 * * *",
+    "2 9 * * *",
+    "4 9 * * *",
+    "6 9 * * *",
+    "8 9 * * *",
+  ]);
+  expect(template.agents.defaults.timeoutSeconds).toBeLessThan(120);
+});
+
+test("schedule migration keeps job IDs and preserves custom settings", () => {
+  const job = {
+    id: "old-job",
+    declarationKey: "freshness-threads",
+    agentId: "vendor-threads",
+    sessionTarget: "session:agent:vendor-threads:main",
+    schedule: { kind: "cron", expr: "0 9 * * *", tz: freshnessZone },
+    payload: { message: freshnessMessage },
+    delivery: { mode: "none" },
+  };
+  const plan = () => freshnessPlan("vendor-threads", 3, [job]).args;
+  expect(plan()).toEqual([
+    "edit",
+    "old-job",
+    "--cron",
+    "6 9 * * *",
+    "--tz",
+    "Asia/Kolkata",
+  ]);
+  job.schedule.expr = "6 9 * * *";
+  expect(plan()).toEqual([]);
+  job.schedule.expr = "30 10 * * *";
+  expect(plan()).toEqual([]);
+  job.schedule.expr = "0 9 * * *";
+  job.payload.message = "custom";
+  expect(plan()).toEqual([]);
+});
 
 test("six workspace identities match the seeded registry and each loads one first-party skill", () => {
   const { db } = fixture();

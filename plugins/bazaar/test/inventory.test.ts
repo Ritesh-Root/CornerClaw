@@ -1,6 +1,12 @@
 import { test, expect } from "vitest";
 import { fixture, product, now } from "./fixture.js";
-import { executeTool, invoke, tools, type Name } from "../src/index.js";
+import {
+  executeTool,
+  invoke,
+  ownerCommand,
+  tools,
+  type Name,
+} from "../src/index.js";
 import { after } from "../src/tools/shared.js";
 import { readFileSync } from "node:fs";
 
@@ -8,6 +14,35 @@ const buyer = { agentId: "buyer", sessionKey: "chat-one" };
 const owner = { agentId: "vendor-threads", senderIsOwner: true };
 const listing_id = "threads-1";
 const hold = { listing_id, qty: 3 };
+
+test("the shop and shopper see the same India deadline across local midnight", () => {
+  const { db, config } = fixture();
+  const start = "2026-12-17T18:20:00.000Z";
+  const receipt = invoke(db, config, buyer, "hold_item", hold, start);
+  expect(receipt).toMatchObject({ expires_local: "18 Dec, 00:05 IST" });
+  const inbox = (seconds: number) =>
+    invoke(db, config, owner, "quote_request_open", {}, after(start, seconds));
+  expect(inbox(60)).toMatchObject({
+    owner_action: expect.stringContaining("hold_respond"),
+    pending_holds: [
+      { expires_local: "18 Dec, 00:05 IST", seconds_remaining: 840 },
+    ],
+  });
+  expect(
+    invoke(
+      db,
+      config,
+      { agentId: "vendor-threads", inputProvenance: { kind: "inter_session" } },
+      "quote_request_open",
+      {},
+      after(start, 60),
+    ),
+  ).not.toHaveProperty("owner_action");
+  expect(inbox(899)).toMatchObject({
+    pending_holds: [{ seconds_remaining: 1 }],
+  });
+  expect(inbox(900)).toMatchObject({ pending_holds: [] });
+});
 
 test("the manifest owns all 12 registered tools", () => {
   const manifest = JSON.parse(
@@ -315,4 +350,74 @@ test("a scheduled freshness turn can read its own shop but never edit it", () =>
           now,
         ).ok,
       ).toBe(false);
+});
+
+test("an owner's typed hold decision is recorded once, and only for that shop's owner", async () => {
+  const { db, config } = fixture();
+  const made = invoke(db, config, buyer, "hold_item", { listing_id, qty: 1 });
+  if (!("hold_id" in made)) throw Error("no hold");
+  const decide = (caller: object) => {
+    let decision: { hold_id: string; accept: boolean } | undefined = {
+      hold_id: made.hold_id,
+      accept: true,
+    };
+    const host = {
+      ownerDecision: () => {
+        const d = decision;
+        decision = undefined;
+        return d;
+      },
+    } as unknown as Parameters<typeof executeTool>[6];
+    return (
+      name: Parameters<typeof executeTool>[3] = "quote_request_open",
+      args: object = {},
+    ) => executeTool(db, config, caller, name, args, undefined, host);
+  };
+  const status = () =>
+    db.prepare("SELECT status FROM holds WHERE id=?").pluck().get(made.hold_id);
+  // Another shop's owner and a peer notification are refused by hold_respond.
+  for (const caller of [
+    { agentId: "vendor-phonehub", senderIsOwner: true },
+    { agentId: "vendor-threads", inputProvenance: { kind: "inter_session" } },
+  ])
+    expect(await decide(caller)()).toMatchObject({ ok: false });
+  expect(status()).toBe("pending");
+  const run = decide(owner);
+  expect(await run()).toMatchObject({
+    hold_id: made.hold_id,
+    status: "accepted",
+    reply: "Hold " + made.hold_id + " is now accepted.",
+  });
+  expect(status()).toBe("accepted");
+  // The decision is consumed: the next call in the run is a plain inbox read.
+  expect(await run()).not.toHaveProperty("reply");
+  // If the model sends the decision through hold_respond itself, a later inbox
+  // read in that run is not redirected, and a repeat names the real status.
+  const direct = decide(owner);
+  expect(
+    await direct("hold_respond", { hold_id: made.hold_id, accept: true }),
+  ).toMatchObject({
+    ok: false,
+    error: "Hold " + made.hold_id + " is already accepted.",
+  });
+  expect(await direct()).not.toHaveProperty("reply");
+});
+
+test("only a message that is exactly the hold command counts as a decision", () => {
+  expect(ownerCommand("Accept hold abc123.")).toEqual({
+    hold_id: "abc123",
+    accept: true,
+  });
+  expect(ownerCommand(" decline hold abc123 ")).toEqual({
+    hold_id: "abc123",
+    accept: false,
+  });
+  for (const text of [
+    "Don't accept hold abc123.",
+    "Do not accept hold abc123",
+    "Accept hold abc123 and decline hold def456",
+    "Which holds are pending?",
+    undefined,
+  ])
+    expect(ownerCommand(text)).toBeUndefined();
 });

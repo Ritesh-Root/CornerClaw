@@ -42,6 +42,12 @@ import {
 import { holdItem, holdSchema, respond, respondSchema } from "./tools/holds.js";
 import { empty } from "./tools/shared.js";
 
+type Decision = { hold_id: string; accept: boolean };
+type Host = {
+  selections: HoldSelections;
+  notices: QuoteNotifications;
+  ownerDecision?: (runId?: string) => Decision | undefined;
+};
 type Context = { db: DB; config: Config; caller: Caller; now: string };
 // owner_read: the owner, or a scheduled freshness check on the shop's own agent.
 type Permission = "buyer" | "vendor" | "owner" | "owner_read" | "admin";
@@ -150,10 +156,17 @@ export const tools = {
   ),
   quote_request_open: tool(
     "vendor",
-    "Read this shop's new quote requests, eligible listings, and pending holds. Use quote_submit for every matching request.",
+    "Read this shop's new requests and pending holds once. Use quote_submit for matching quotes. For an owner's decision, copy the matching hold_id into hold_respond next.",
     empty,
-    ({ db, config, now }, _p, vendor) =>
-      openRequests(db, vendor, config.currency, now),
+    ({ db, config, caller, now }, _p, vendor) => {
+      const inbox = openRequests(db, vendor, config.currency, now);
+      if (!isOwner(caller) || !inbox.pending_holds.length) return inbox;
+      return {
+        ...inbox,
+        owner_action:
+          "Show each hold_id, item, quantity and expires_local. Ask the owner to reply Accept hold <hold_id> or Decline hold <hold_id> within two minutes; silence accepts the hold. Do not poll. Only an explicit owner decision authorizes hold_respond.",
+      };
+    },
   ),
   quote_submit: tool(
     "vendor",
@@ -164,7 +177,7 @@ export const tools = {
   ),
   hold_respond: tool(
     "owner",
-    "Accept or decline one pending hold in this shop after the owner decides.",
+    "Record the owner's explicit decision once. Copy hold_id from pending_holds. Set accept to true for acceptance or false for decline.",
     respondSchema,
     ({ db, now }, p, vendor) => respond(db, vendor, p, now),
   ),
@@ -232,6 +245,17 @@ export function invoke(
   }
 }
 
+// Only a message that is exactly the command counts, so "don't accept hold
+// <id>" never accepts.
+export function ownerCommand(prompt: unknown): Decision | undefined {
+  const said = /^\s*(accept|decline) hold ([A-Za-z0-9_-]{1,80})[.!]?\s*$/i.exec(
+    typeof prompt === "string" ? prompt : "",
+  );
+  return said
+    ? { hold_id: said[2], accept: said[1].toLowerCase() === "accept" }
+    : undefined;
+}
+
 export async function executeTool(
   db: DB,
   config: Config,
@@ -239,10 +263,29 @@ export async function executeTool(
   name: Name,
   args: unknown,
   signal?: AbortSignal,
-  host?: { selections: HoldSelections; notices: QuoteNotifications },
+  host?: Host,
 ) {
   try {
     signal?.throwIfAborted();
+    // A notification-created shop session may lack hold_respond, and the 4B
+    // model then rereads the inbox. The owner's own "Accept hold <id>" in this
+    // direct run is the decision; hold_respond still checks owner and shop.
+    // Consumed by either tool, so a decision the model already sent through
+    // hold_respond is not replayed by a later inbox call.
+    const decision =
+      (name === "quote_request_open" || name === "hold_respond") &&
+      host?.ownerDecision?.(caller.runId);
+    if (decision && name === "quote_request_open") {
+      const result = invoke(db, config, caller, "hold_respond", decision);
+      return {
+        ...result,
+        reply:
+          "status" in result
+            ? "Hold " + decision.hold_id + " is now " + result.status + "."
+            : "Could not record the decision: " +
+              ("error" in result ? result.error : "unknown error"),
+      };
+    }
     if (
       name === "hold_item" &&
       Check(holdSchema, args) &&
@@ -367,7 +410,7 @@ export default definePluginEntry({
     });
     const directShopTurns = new Map<
       string,
-      { agent: string; session: string }
+      { agent: string; session: string; decision?: Decision }
     >();
     api.registerAgentToolResultMiddleware(
       (event, ctx) => {
@@ -414,9 +457,12 @@ export default definePluginEntry({
         (!ctx.inputProvenance || ctx.inputProvenance.kind === "external_user")
       ) {
         if (directShopTurns.size >= 100) directShopTurns.clear();
+        // The small model tends to reread the inbox instead of acting on
+        // "Accept hold <id>". Remember the owner's own command for this run.
         directShopTurns.set(ctx.runId, {
           agent: ctx.agentId,
           session: ctx.sessionKey,
+          decision: ownerCommand(event.prompt),
         });
       }
     });
@@ -559,7 +605,22 @@ export default definePluginEntry({
                   name,
                   params,
                   signal,
-                  { selections, notices },
+                  {
+                    selections,
+                    notices,
+                    ownerDecision(runId) {
+                      const found = runId && directShopTurns.get(runId);
+                      const turn =
+                        found &&
+                        found.agent === ctx.agentId &&
+                        found.session === ctx.sessionKey
+                          ? found
+                          : undefined;
+                      const decision = turn ? turn.decision : undefined;
+                      if (turn) turn.decision = undefined;
+                      return decision;
+                    },
+                  },
                 );
               } catch {
                 details = {

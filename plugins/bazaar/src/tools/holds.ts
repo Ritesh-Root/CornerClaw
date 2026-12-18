@@ -135,18 +135,38 @@ export function respond(
       `UPDATE holds SET status=? WHERE id=? AND vendor_id=? AND status='pending' AND expires_at>?`,
     )
     .run(status, p.hold_id, vendor, now);
-  if (!result.changes)
+  if (!result.changes) {
+    const held = db
+      .prepare<[string, string], { status: string }>(
+        "SELECT status FROM holds WHERE id=? AND vendor_id=?",
+      )
+      .get(p.hold_id, vendor);
     throw new InputError(
-      "This shop has no such pending hold or the hold expired.",
+      held && held.status !== "pending"
+        ? `Hold ${p.hold_id} is already ${held.status}.`
+        : "This shop has no such pending hold or the hold expired.",
     );
+  }
   return { hold_id: p.hold_id, status } as const;
 }
 
 export function pendingHolds(db: DB, vendor: string, now: string) {
-  return db
-    .prepare(
+  const rows = db
+    .prepare<
+      [string, string],
+      { hold_id: string; title: string; qty: number; expires_at: string }
+    >(
       `SELECT h.id hold_id,l.title,h.qty,h.expires_at FROM holds h JOIN listings l ON h.listing_id=l.id
     WHERE h.vendor_id=? AND h.status='pending' AND h.expires_at>? ORDER BY h.expires_at LIMIT 20`,
     )
     .all(vendor, now);
+  // Use the same local clock as the shopper's receipt. The registry filters
+  // expired holds in UTC, so the agent never has to compare time zones.
+  return rows.map(({ expires_at, ...hold }) => ({
+    ...hold,
+    expires_local: localTime(expires_at),
+    seconds_remaining: Math.ceil(
+      (Date.parse(expires_at) - Date.parse(now)) / 1000,
+    ),
+  }));
 }

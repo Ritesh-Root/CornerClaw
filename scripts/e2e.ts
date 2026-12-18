@@ -32,6 +32,7 @@ if (
       ![
         "--service",
         "--product",
+        "--walk-in",
         "--buyback",
         "--silent-shop",
         "--owner",
@@ -40,14 +41,14 @@ if (
   )
 )
   throw Error(
-    "Choose at most one scenario (--service, --product, --buyback, --silent-shop, --owner, --photo) and optionally --record.",
+    "Choose at most one scenario (--service, --product, --walk-in, --buyback, --silent-shop, --owner, --photo) and optionally --record.",
   );
 const silentShop = flags.has("--silent-shop");
 const cases: Scenario[] = ["--owner", "--photo"].some((x) => flags.has(x))
   ? []
   : silentShop
     ? ["service"]
-    : flags.has("--product")
+    : flags.has("--product") || flags.has("--walk-in")
       ? ["product"]
       : flags.has("--service")
         ? ["service"]
@@ -55,7 +56,15 @@ const cases: Scenario[] = ["--owner", "--photo"].some((x) => flags.has(x))
           ? ["buyback"]
           : ["service", "product"];
 const gateway = await testGateway({ silentShop });
-const { db, chat } = gateway;
+const { db } = gateway;
+async function chat(...args: Parameters<typeof gateway.chat>) {
+  const [session, message, attachments] = args;
+  const role = session.startsWith("agent:buyer:") ? "Shopper" : "Owner";
+  console.log("\n" + role + (attachments ? " + photo" : "") + "\n" + message);
+  const turn = await gateway.chat(...args);
+  console.log("Tools  " + turn.calls.map((call) => call.name).join("  "));
+  return turn;
+}
 const { template } = settings();
 const transcript = [
   "# ClawBazaar WebChat session",
@@ -369,6 +378,46 @@ async function round(kind: Scenario) {
       "The registry recorded one pending unit at the first-ranked shop. The vendor agent read the pending hold in its inbox. The owner can accept or decline. If the owner stays silent for 2 minutes, the maintenance service accepts it.",
       "",
     );
+    console.log("Verified 1 pending unit in the Daily Threads inbox.");
+    if (flags.has("--walk-in")) {
+      const question =
+        "Which holds are pending? Show the hold ID, item, quantity and expiry.";
+      const pending = await chat(receipt.sessionKey, question);
+      record("Shop inbox", question, pending, true);
+      assert.match(pending.text, /socks/i);
+      assert.ok(
+        pending.text.includes(hold.hold_id),
+        "The owner must see the hold ID before accepting.",
+      );
+      assert.ok(
+        pending.text.includes(hold.expires_local),
+        "Both sides need the same local deadline.",
+      );
+      assert.ok(!pending.calls.some((call) => call.name === "hold_respond"));
+      const decision = "Accept hold " + hold.hold_id + ".";
+      const accepted = await chat(receipt.sessionKey, decision);
+      record("Owner accepts", decision, accepted, true);
+      // The plugin records the owner's typed decision through hold_respond,
+      // even when the model reaches for quote_request_open instead.
+      const response = accepted.calls.some((c) => c.name === "hold_respond")
+        ? output(accepted, "hold_respond")
+        : output(accepted, "quote_request_open");
+      assert.equal(response.hold_id, hold.hold_id);
+      assert.equal(response.status, "accepted");
+      assert.deepEqual(
+        db
+          .prepare("SELECT status,qty,expires_at FROM holds WHERE id=?")
+          .get(hold.hold_id),
+        { status: "accepted", qty: 1, expires_at: hold.expires_at },
+      );
+      console.log(
+        "Verified owner acceptance. The original expiry is unchanged.",
+      );
+      transcript.push(
+        "The registry verified the owner's decision against the original hold. Exactly one pair remained reserved until the same deadline.",
+        "",
+      );
+    }
   }
 }
 async function ownerRound() {
@@ -443,6 +492,7 @@ async function photoRound() {
     rows(),
     expected.map((x) => ({ ...x, status: "draft" })),
   );
+  console.log("Verified 3 drafts in SQLite. All prices and quantities match.");
   const approve = "OK, publish those three.";
   const confirmed = await chat(key, approve);
   record("Approve photo drafts", approve, confirmed, true);
@@ -451,6 +501,7 @@ async function photoRound() {
     rows(),
     expected.map((x) => ({ ...x, status: "active" })),
   );
+  console.log("Verified 3 active listings after owner approval.");
   transcript.push(
     "The shop agent read the photo, stored three drafts for Daily Threads Garments, and published them only after the owner said OK.",
     "",
