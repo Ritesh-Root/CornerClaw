@@ -90,7 +90,8 @@ console.log(
   "silent hold",
   "hold_id" in silent ? "made" : "failed",
 );
-console.log("stale listings at the 09:00 freshness check, +26 h:");
+console.log("+24 h 15 min", maintain(db, after(t0, 24 * 3600 + 900)));
+console.log("stale listings 26 hours after the simulation started:");
 for (const v of staleReport(db, after(t0, 26 * 3600)).vendors)
   console.log(
     `  ${v.vendor_id}: ${v.stale_24h} over 24 h, ${v.stale_48h} over 48 h`,

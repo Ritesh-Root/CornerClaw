@@ -136,3 +136,16 @@ That is all. Preserve the two l's in Woollen. No extra lettering, labels, produc
 ```
 
 </details>
+
+## The walk home
+
+[The closing street scene](the-walk.png) uses the original felt street as its edit reference. I used the built-in Codex image generator to update the shop sign.
+
+<details>
+<summary>Generation prompt</summary>
+
+```text
+Edit this image only in the distant shop sign at the top right. Replace the lettering with exactly "CornerClaw" capital C at start and capital C in Claw, one word, in the same warm cream raised serif lettering on teal. No other lettering anywhere. Preserve the 16:9 composition, crab characters, bag, street, trees, fairy lights, rainy reflection, and tactile felt craft exactly.
+```
+
+</details>

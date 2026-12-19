@@ -125,15 +125,20 @@ With the Gateway running, register the daily freshness jobs once. Repeating the 
 npm run cron:setup
 ```
 
-| When                      | What happens                                                                                                    |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 09:00 to 09:08 India time | Each agent, two minutes apart, shows its owner the ten listings confirmed longest ago and asks “Still correct?” |
-| Every 2 minutes           | The maintenance service accepts silent holds and expires old ones                                               |
-| Any time                  | The owner sends a price-board photo or types a change. Drafts wait for OK.                                      |
-| 24 hours after a request  | The request and the shopper's rounded location are deleted                                                      |
-| After 7 days              | The service deletes old audit entries                                                                           |
+| When                       | What happens                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 09:00 to 09:08 India time  | Each agent, two minutes apart, shows its owner the ten listings confirmed longest ago and asks “Still correct?” |
+| Every 2 minutes            | The maintenance service accepts silent holds and expires old ones                                               |
+| Any time                   | The owner sends a price-board photo or types a change. Drafts wait for OK.                                      |
+| 24 hours after a request   | The request and the shopper's rounded location are deleted                                                      |
+| 24 hours after hold expiry | The service deletes finished hold records from the registry                                                     |
+| After 7 days               | The service deletes old audit entries                                                                           |
 
 `npm run reset-demo` deletes all holds, requests and inventory edits, restores the fictional inventory and marks three PhoneHub listings as two days old, so the freshness check has something to show.
+
+## Trying a different neighborhood
+
+The sample shops are in Bengaluru. For a different street, use a fresh database and change the shops, coordinates and prices in [the fixtures](scripts/fixtures.ts) and the landmark in both the [buyer instructions](agents/buyer/AGENTS.md) and the [buyer skill](skills/cornerclaw-buyer/SKILL.md). Set `CORNERCLAW_CURRENCY` to `INR` or `USD` before seeding. The setting labels amounts without converting them. Opening hours, reminders and receipts currently use India time. The recorded scenarios expect the original fixtures.
 
 ## Model options
 
